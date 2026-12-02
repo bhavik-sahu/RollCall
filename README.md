@@ -1,0 +1,138 @@
+# RollCall
+
+Work-visibility backend for project managers (GitHub first, then Jira, Google Calendar, and Slack).
+
+## Folder Structure
+
+- `backend/` — Spring Boot 3 (Java 21, Maven) API, Flyway migrations, Dockerfile, and Testcontainers integration tests.
+- `frontend/` — Static prototype UI (untouched in M0).
+- `.devcontainer/` — GitHub Codespaces configuration with Java 21, Maven, and Docker-outside-of-Docker.
+- `.github/workflows/` — GitHub Actions CI running `mvn verify`.
+- `render.yaml` — Render Blueprint for the `dev` web service.
+
+---
+
+## Step-by-Step Setup (Neon + Codespaces + Render)
+
+### 1. Create a Neon `dev` Project & Copy Both Connection Strings
+1. Sign in to [Neon](https://neon.tech) and create a new project (e.g. `rollcall-dev`) with PostgreSQL 16.
+2. In the Neon Console **Connection Details**, select **Java / JDBC** (or build the JDBC URL from the host/db/user/password):
+   - **Pooled connection string** (contains `-pooler` in the hostname):
+     ```text
+     jdbc:postgresql://<endpoint>-pooler.<region>.aws.neon.tech/<dbname>?sslmode=require
+     ```
+     Save this for `DATABASE_URL`.
+   - **Direct connection string** (toggle **Pooled connection** OFF; no `-pooler` in hostname):
+     ```text
+     jdbc:postgresql://<endpoint>.<region>.aws.neon.tech/<dbname>?sslmode=require
+     ```
+     Save this for `DATABASE_DIRECT_URL`.
+3. Note your `DATABASE_USER` and `DATABASE_PASSWORD`.
+
+### 2. Create the GitHub OAuth App (Dev)
+1. In GitHub, go to **Settings → Developer settings → OAuth Apps → New OAuth App**.
+2. Fill in:
+   - **Application name:** `RollCall Dev`
+   - **Homepage URL:** `https://<your-render-dev-host>.onrender.com`
+   - **Authorization callback URL:** `https://<your-render-dev-host>.onrender.com/login/oauth2/code/github`
+   *(For testing OAuth inside Codespaces, create a second OAuth App with your Codespaces forwarded port-8080 URL as the callback.)*
+3. Copy the **Client ID** and generate a **Client Secret**.
+
+### 2b. Register the GitHub App (Dev — For Org/Repo Connection)
+1. In GitHub, go to **Settings → Developer settings → GitHub Apps → New GitHub App**.
+2. Fill in:
+   - **GitHub App name:** e.g. `RollCall Dev` (note the URL slug → `GITHUB_APP_SLUG`)
+   - **Homepage URL:** `https://<your-render-dev-host>.onrender.com`
+   - **Callback URL:** `https://<your-render-dev-host>.onrender.com/api/github/install/callback`
+   - **Setup URL:** `https://<your-render-dev-host>.onrender.com/api/github/install/callback`
+   - Check **"Request user authorization (OAuth) during installation"** (REQUIRED for callback ownership verification).
+   - **Repository permissions:** `Metadata: Read-only`, `Pull requests: Read-only`, `Contents: Read-only`, `Checks: Read-only`.
+3. Generate a **Client Secret** (`GITHUB_APP_CLIENT_SECRET`), note the **App ID** (`GITHUB_APP_ID`) and **Client ID** (`GITHUB_APP_CLIENT_ID`), and generate a **Private Key** (`.pem`).
+4. Base64-encode the PEM file into a single line (no newlines):
+   ```bash
+   base64 -w 0 < your-app-private-key.pem
+   ```
+   Set the output as `GITHUB_APP_PRIVATE_KEY_BASE64`. (Never commit `.pem` or `.key` files.)
+
+### 3. Set GitHub Codespaces Secrets
+1. In your GitHub repository, go to **Settings → Secrets and variables → Codespaces**.
+2. Add the following repository secrets:
+   - `DATABASE_URL`
+   - `DATABASE_DIRECT_URL`
+   - `DATABASE_USER`
+   - `DATABASE_PASSWORD`
+   - `GITHUB_OAUTH_CLIENT_ID`
+   - `GITHUB_OAUTH_CLIENT_SECRET`
+   - `GITHUB_APP_ID`
+   - `GITHUB_APP_SLUG`
+   - `GITHUB_APP_CLIENT_ID`
+   - `GITHUB_APP_CLIENT_SECRET`
+   - `GITHUB_APP_PRIVATE_KEY_BASE64`
+   - `APP_BASE_URL` (e.g. your Codespaces forwarded port-8080 URL, or `http://localhost:8080` via `.devcontainer/devcontainer.json`)
+   - `SPRING_PROFILES_ACTIVE` = `dev` (required — there is no silent default profile; `.devcontainer/devcontainer.json` also sets `SPRING_PROFILES_ACTIVE=dev` via `remoteEnv` for convenience in Codespaces)
+
+### 4. Run the App & Tests Inside GitHub Codespaces
+1. Open the repository in **GitHub Codespaces** (`.devcontainer/devcontainer.json` installs Java 21, Maven, and Docker-outside-of-Docker).
+2. Run the integration tests (uses Testcontainers PostgreSQL, no Neon connection needed):
+   ```bash
+   cd backend
+   mvn -B verify
+   ```
+3. Run the Spring Boot app against your Neon `dev` database:
+   ```bash
+   cd backend
+   mvn spring-boot:run
+   ```
+4. Verify locally in Codespaces:
+   ```bash
+   curl http://localhost:8080/actuator/health
+   curl http://localhost:8080/api/ping
+   ```
+
+### 5. Connect the Repo to Render & Deploy `dev`
+1. In the [Render Dashboard](https://dashboard.render.com), click **New + → Blueprint** and connect your GitHub repository.
+2. Render detects `render.yaml` and creates the `rollcall-dev` web service (`region: singapore`, `plan: free`, `SPRING_PROFILES_ACTIVE=dev` — required because there is no silent default profile).
+3. In the `rollcall-dev` service **Environment** settings, fill in the `sync: false` secret values:
+   - `DATABASE_URL` (Neon pooled JDBC URL with `sslmode=require`)
+   - `DATABASE_DIRECT_URL` (Neon direct JDBC URL with `sslmode=require`)
+   - `DATABASE_USER`
+   - `DATABASE_PASSWORD`
+   - `GITHUB_OAUTH_CLIENT_ID`
+   - `GITHUB_OAUTH_CLIENT_SECRET`
+   - `APP_BASE_URL` (e.g. `https://<your-render-dev-host>.onrender.com`)
+4. Trigger/wait for the deploy (auto-deploys on push to `main`).
+
+### 6. Verify the Deployed Service
+Once Render marks the service **Live**, test the endpoints using your Render URL:
+```bash
+curl https://<your-render-service>.onrender.com/actuator/health
+# Expected: {"status":"UP","components":{"db":{"status":"UP"}}}
+
+curl https://<your-render-service>.onrender.com/api/ping
+# Expected: {"status":"UP","time":"...Z"}
+```
+
+### 7. Manual Test Script (GitHub App Connect & Repo Selection)
+After logging in via `/oauth2/authorization/github` and creating a workspace (`WORKSPACE_ID`), run in your browser DevTools console on the same origin:
+```js
+const xsrf = document.cookie.match(/XSRF-TOKEN=([^;]+)/)?.[1];
+const headers = { 'Content-Type': 'application/json', 'X-XSRF-TOKEN': decodeURIComponent(xsrf) };
+
+// 1. Get GitHub App install URL and open it in the browser to authorize & install
+const { url } = await fetch(`/api/workspaces/${WORKSPACE_ID}/github/install-url`, { method: 'POST', headers }).then(r => r.json());
+console.log('Open to install:', url);
+
+// 2. After callback redirects to ?github=connected, list available repos
+const available = await fetch(`/api/workspaces/${WORKSPACE_ID}/github/repos/available`).then(r => r.json());
+console.log('Available:', available);
+
+// 3. Track two repositories
+const twoIds = available.slice(0, 2).map(r => r.githubRepoId);
+await fetch(`/api/workspaces/${WORKSPACE_ID}/github/repos/tracked`, {
+  method: 'PUT', headers, body: JSON.stringify({ githubRepoIds: twoIds })
+}).then(r => r.json());
+
+// 4. Note: Disconnecting via DELETE /api/workspaces/${WORKSPACE_ID}/github/installation
+// removes RollCall rows only; you must also uninstall the app on GitHub.
+```
+"# RollCall" 
