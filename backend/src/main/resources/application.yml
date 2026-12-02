@@ -1,0 +1,113 @@
+# ==============================================================================
+# RollCall Configuration — Environment-Variable-Driven Only
+#
+# Required Neon JDBC URL formats (both MUST include sslmode=require):
+#   Pooled (App / Hikari):
+#     DATABASE_URL=jdbc:postgresql://<endpoint>-pooler.<region>.aws.neon.tech/<db>?sslmode=require
+#   Direct (Flyway migrations only):
+#     DATABASE_DIRECT_URL=jdbc:postgresql://<endpoint>.<region>.aws.neon.tech/<db>?sslmode=require
+# ==============================================================================
+
+server:
+  port: ${PORT:8080}
+  forward-headers-strategy: framework
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        secure: true
+
+spring:
+  application:
+    name: rollcall
+
+  profiles:
+    # Required; no silent default so missing configuration fails loudly
+    active: ${SPRING_PROFILES_ACTIVE}
+
+  session:
+    jdbc:
+      initialize-schema: never
+      # Hourly expired-session cleanup (instead of every minute) so idle Neon compute can suspend
+      cleanup-cron: "0 0 * * * *"
+
+  security:
+    oauth2:
+      client:
+        registration:
+          github:
+            client-id: ${GITHUB_OAUTH_CLIENT_ID}
+            client-secret: ${GITHUB_OAUTH_CLIENT_SECRET}
+            scope:
+              - read:user
+              - user:email
+
+  # Application DataSource — uses Neon POOLED connection string
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      pool-name: rollcall-hikari
+      maximum-pool-size: 5
+      # Neon suspends idle compute; minimum-idle=0 and no keepalive-time avoid keeping it awake
+      minimum-idle: 0
+      # Cold-start resilience for Neon serverless compute wake-up
+      connection-timeout: 30000
+      initialization-fail-timeout: 60000
+      validation-timeout: 5000
+      max-lifetime: 1800000
+      idle-timeout: 600000
+
+  # Flyway — uses Neon DIRECT connection string (required for DDL & advisory locks)
+  flyway:
+    enabled: true
+    url: ${DATABASE_DIRECT_URL}
+    user: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    locations: classpath:db/migration
+    baseline-on-migrate: false
+
+  # JPA / Hibernate — schema owned strictly by Flyway
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+  # Jackson — all JSON timestamps serialized in UTC
+  jackson:
+    time-zone: UTC
+
+app:
+  # Required public base URL for invite links and OAuth/GitHub callbacks (no default)
+  base-url: ${APP_BASE_URL}
+
+github:
+  api-base-url: ${GITHUB_API_BASE_URL:https://api.github.com}
+  web-base-url: ${GITHUB_WEB_BASE_URL:https://github.com}
+  app:
+    id: ${GITHUB_APP_ID}
+    slug: ${GITHUB_APP_SLUG}
+    client-id: ${GITHUB_APP_CLIENT_ID}
+    client-secret: ${GITHUB_APP_CLIENT_SECRET}
+    private-key-base64: ${GITHUB_APP_PRIVATE_KEY_BASE64}
+
+# Actuator — expose ONLY /actuator/health with database check included
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-components: always
+      show-details: never
+  health:
+    db:
+      enabled: true

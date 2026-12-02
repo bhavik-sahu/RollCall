@@ -1,0 +1,65 @@
+# RollCall Architecture Decisions
+
+## 1. Cloud-First Development (Codespaces + Neon + Render)
+- **Decision:** No local database or Docker Compose setup. Development happens in GitHub Codespaces against a dedicated Neon `dev` PostgreSQL database, and deployments target Render.
+- **Trade-off:** Requires internet access for development, but eliminates "works on my machine" drift and matches the production cloud topology from day one.
+
+## 2. Separate Neon Connection Strings: Pooled for App, Direct for Flyway
+- **Decision:** `DATABASE_URL` points to Neon's PgBouncer-pooled endpoint for HikariCP (`maximum-pool-size: 5`), while `DATABASE_DIRECT_URL` points to Neon's direct endpoint for Flyway (`spring.flyway.url`).
+- **Trade-off:** Requires managing two URL env vars instead of one, but avoids PgBouncer transaction-pooling issues with Flyway advisory locks and DDL statements while still keeping app connection overhead low.
+
+## 3. Flyway-Only Schema Management
+- **Decision:** All schema changes go through versioned Flyway SQL migrations (`db/migration/V*__*.sql`). `spring.jpa.hibernate.ddl-auto` is locked to `validate`. Applied migrations are never edited.
+- **Trade-off:** Slightly slower iteration when changing tables compared to Hibernate `update`, but guarantees deterministic, auditable, reversible-by-new-migration schemas across dev and prod.
+
+## 4. UTC Everywhere
+- **Decision:** JVM default timezone, Hibernate JDBC timezone (`hibernate.jdbc.time_zone: UTC`), Jackson serialization (`spring.jackson.time-zone: UTC`), and PostgreSQL columns (`TIMESTAMPTZ`) all operate in UTC.
+- **Trade-off:** Clients/UI must format UTC timestamps into local time for display, but backend comparisons, standup windows, and cross-timezone telemetry remain unambiguous.
+
+## 5. Strict Dev / Prod Separation
+- **Decision:** `dev` and `prod` use separate Neon databases, separate Render services, and separate Spring profiles (`SPRING_PROFILES_ACTIVE=dev` vs `prod`). `dev` auto-deploys from `main`; `prod` will use manual deploys only.
+- **Trade-off:** Slightly more initial setup in Render and Neon, but prevents accidental schema or data corruption in production.
+
+## 6. No Silent Default Profile (`SPRING_PROFILES_ACTIVE`)
+- **Decision:** `spring.profiles.active` maps strictly to `${SPRING_PROFILES_ACTIVE}` with no fallback default. Codespaces sets `SPRING_PROFILES_ACTIVE=dev` via `.devcontainer/devcontainer.json` `remoteEnv`, and Render sets it explicitly per service.
+- **Trade-off:** Starting the JAR without `SPRING_PROFILES_ACTIVE` fails immediately at boot, which prevents a misconfigured production container from silently running with `dev` logging or settings.
+
+## 7. JDBC-Backed Sessions in PostgreSQL (`SPRING_SESSION`)
+- **Decision:** Sessions are stored in PostgreSQL via `spring-session-jdbc`, with schema managed by Flyway (`V3__spring_session.sql`), `spring.session.jdbc.initialize-schema=never`, and an hourly `cleanup-cron` (`0 0 * * * *`).
+- **Trade-off:** Slightly higher DB read/write traffic per authenticated request compared to in-memory sessions, but sessions survive Render redeploys and container restarts. Running session cleanup hourly rather than every minute avoids waking Neon's idle serverless compute.
+
+## 13. Configured `APP_BASE_URL` for Invite Links
+- **Decision:** Invite `acceptUrl` values are built from the required `APP_BASE_URL` environment variable rather than the incoming request's `Host` header.
+- **Trade-off:** Requires configuring `APP_BASE_URL` per environment (Render / Codespaces), but prevents Host-header poisoning in generated invite links.
+
+## 14. Global Unique GitHub `installation_id` & One Installation per Workspace
+- **Decision:** `github_installation.installation_id` is globally `UNIQUE`, and `github_installation.workspace_id` is `UNIQUE` (one installation per workspace for now).
+- **Trade-off:** A workspace cannot attach multiple GitHub orgs yet, and two workspaces cannot share the same GitHub App installation, which guarantees strict tenant isolation for incoming webhooks and telemetry.
+
+## 15. User-Authorization Check in GitHub App Install Callback
+- **Decision:** The install callback exchanges `code` for an in-memory user token and verifies `installation_id` appears in `GET /user/installations`, while also consuming a single-use SHA-256-hashed `github_install_state` nonce bound to the current PM.
+- **Trade-off:** Requires "Request user authorization (OAuth) during installation" to be enabled on the GitHub App, but prevents an attacker from attaching another org's `installation_id` by tampering with callback query parameters.
+
+## 16. In-Memory Installation Token Cache (Never Persisted)
+- **Decision:** Installation access tokens are cached in memory (`ConcurrentHashMap`) per `installation_id` and refreshed when less than 5 minutes remain (with a single retry on `401`). Neither App installation tokens nor user OAuth tokens are persisted to PostgreSQL or logged.
+- **Trade-off:** Tokens are re-fetched from GitHub after container restarts, but zero GitHub credentials are stored at rest.
+
+## 8. Session Cookie Security & Proxy Headers
+- **Decision:** Cookies use `HttpOnly=true`, `SameSite=Lax`, and `Secure=true` in `prod` (`Secure=false` in `dev` for Codespaces/HTTP). `server.forward-headers-strategy=framework` is enabled so OAuth2 redirect URIs resolve to `https://` behind Render's TLS proxy.
+- **Trade-off:** `SameSite=Lax` allows top-level GET redirects from GitHub OAuth callbacks to carry the session cookie while protecting state-changing cross-site requests alongside `CookieCsrfTokenRepository`.
+
+## 9. Tenant Isolation: 404 vs 403
+- **Decision:** Non-members of a workspace receive `404 Not Found` on any endpoint for that workspace, while workspace members lacking the required role (e.g., `DEVELOPER` on a `PM` endpoint) receive `403 Forbidden`. All tenant repositories require `workspaceId`.
+- **Trade-off:** Slightly more indirection in `WorkspaceAccess`, but prevents workspace ID enumeration by unauthorized users.
+
+## 10. Hashed Invite Tokens & No Stored OAuth Access Tokens
+- **Decision:** Workspace invites generate a 32-byte `SecureRandom` token, return it once, and persist only its SHA-256 hash (`invite.token_hash`). GitHub OAuth is login-only: `OAuth2AuthorizedClientService` is a no-op so user OAuth access tokens are never stored.
+- **Trade-off:** Lost invite tokens cannot be recovered (PMs must revoke and re-issue), and future GitHub API ingestion (M2+) will use a dedicated GitHub App installation token instead of user OAuth tokens.
+
+## 11. Global vs Tenant Tables & Last-PM Rule
+- **Decision:** `member` and `member_identity` (keyed by `(provider, external_id)`) are global so one GitHub account can belong to multiple workspaces; `workspace_member`, `invite`, and future telemetry tables carry `workspace_id`. Workspaces must always retain at least one `PM` (demoting or removing the last `PM` returns `409 Conflict`).
+- **Trade-off:** Prevents orphaned workspaces with no administrator.
+
+## 12. Public `/api/ping` (M1 Revisit)
+- **Decision:** `/api/ping` remains public for quick uptime checks, returning only `{status, time}` (UTC) with no profile, Flyway version, or internal metadata.
+- **Trade-off:** Minimal unauthenticated surface area while keeping synthetic health checks simple.

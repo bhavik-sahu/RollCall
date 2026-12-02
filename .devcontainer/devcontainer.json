@@ -1,0 +1,31 @@
+{
+  "name": "RollCall Backend (Java 21 + Maven)",
+  "image": "mcr.microsoft.com/devcontainers/base:ubuntu",
+  "features": {
+    "ghcr.io/devcontainers/features/java:1": {
+      "version": "21",
+      "jdkDistro": "tem",
+      "installMaven": true
+    },
+    "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {}
+  },
+  "forwardPorts": [8080],
+  "remoteEnv": {
+    "SPRING_PROFILES_ACTIVE": "dev",
+    "APP_BASE_URL": "http://localhost:8080"
+  },
+  "portsAttributes": {
+    "8080": {
+      "label": "RollCall API",
+      "onAutoForward": "notify"
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "vscjava.vscode-java-pack",
+        "vmware.vscode-boot-dev-pack"
+      ]
+    }
+  }
+}

@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>RollCall — Work Visibility for Software Teams</title>
+  
+  <!-- Fonts: Inter & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
+  
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-layout">
+    <!-- Minimalist Sidebar Navigation -->
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-header">
+        <div class="brand">
+          <div class="brand-symbol">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="9"/>
+              <line x1="12" y1="12" x2="12" y2="5"/>
+              <line x1="12" y1="12" x2="17" y2="14"/>
+              <circle cx="12" cy="12" r="1.5" fill="currentColor"/>
+            </svg>
+          </div>
+          <div class="brand-meta">
+            <div class="brand-title">RollCall</div>
+            <div class="brand-sub">Prototype · Mock Data</div>
+          </div>
+        </div>
+        <button class="mobile-close-btn" id="mobile-sidebar-close" aria-label="Close sidebar">✕</button>
+      </div>
+
+      <!-- Workspace Selector -->
+      <div class="workspace-card">
+        <div class="ws-icon">AE</div>
+        <div class="ws-info">
+          <span class="ws-name">Acme Engineering</span>
+          <span class="ws-team" id="sidebar-team-label">10 engineers • 2 repos</span>
+        </div>
+      </div>
+
+      <!-- Navigation Links (Pill Style) -->
+      <nav class="nav-menu" id="nav-menu">
+        <!-- Dynamically injected based on PM vs Developer role -->
+      </nav>
+
+      <!-- Sidebar Status Strip (Compact 2-line indicator) -->
+      <div class="sidebar-status-card">
+        <div class="status-line-primary">
+          <span class="dot dot-green"></span>
+          <span>All pipelines connected</span>
+        </div>
+        <div class="status-line-secondary mono muted">Synced 14s ago</div>
+      </div>
+
+      <!-- User / Switch Session Info -->
+      <div class="sidebar-footer">
+        <div class="current-user-box" id="sidebar-user-box">
+          <div class="avatar-sm" id="user-avatar-sm">PM</div>
+          <div class="user-meta">
+            <div class="user-name" id="user-name-display">Alex Morgan</div>
+            <div class="user-role-label" id="user-role-badge">Lead PM</div>
+          </div>
+        </div>
+        <a href="#/login" class="btn-logout" title="Switch account / Login screen">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path>
+            <polyline points="16 17 21 12 16 7"></polyline>
+            <line x1="21" y1="12" x2="9" y2="12"></line>
+          </svg>
+        </a>
+      </div>
+    </aside>
+
+    <!-- Main Content Shell -->
+    <div class="main-shell">
+      <!-- Minimalist Top Bar (52px single-line flex row) -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="mobile-menu-btn" id="mobile-sidebar-open" aria-label="Open sidebar">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <line x1="3" y1="12" x2="21" y2="12"></line>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <line x1="3" y1="18" x2="21" y2="18"></line>
+            </svg>
+          </button>
+
+          <!-- Scope Switcher Pill Dropdown -->
+          <div class="scope-switcher-container" id="global-scope-switcher">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="2" y="2" width="20" height="8" rx="2" ry="2"></rect>
+              <rect x="2" y="14" width="20" height="8" rx="2" ry="2"></rect>
+              <line x1="6" y1="6" x2="6.01" y2="6"></line>
+              <line x1="6" y1="18" x2="6.01" y2="18"></line>
+            </svg>
+            <span class="scope-label">Scope:</span>
+            <div id="global-scope-mount"></div>
+          </div>
+        </div>
+
+        <div class="topbar-center">
+          <!-- Clean Search Box with ⌘K Badge -->
+          <div class="topbar-search-box">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" class="muted" style="flex-shrink:0;">
+              <circle cx="11" cy="11" r="8"></circle>
+              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+            </svg>
+            <input type="text" id="global-search-input" placeholder="Search data / people..." oninput="handleGlobalSearch(this.value)" autocomplete="off">
+            <span class="kbd-badge">⌘K</span>
+            <div class="search-results-dropdown" id="search-results-dropdown" style="display: none;"></div>
+          </div>
+        </div>
+
+        <div class="topbar-right">
+          <!-- Role Switcher -->
+          <div class="role-switcher-container">
+            <span class="role-label">View:</span>
+            <div class="role-segmented-control">
+              <button class="role-btn active" data-role="pm" id="role-btn-pm">PM</button>
+              <button class="role-btn" data-role="developer" id="role-btn-dev">Developer</button>
+            </div>
+            
+            <div id="dev-select-mount" style="display: none;"></div>
+          </div>
+
+          <!-- Theme Toggle -->
+          <button class="theme-toggle-btn" id="theme-toggle" aria-label="Toggle dark/light theme" title="Toggle Dark/Light Theme">
+            <svg class="sun-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="12" r="5"></circle>
+              <line x1="12" y1="1" x2="12" y2="3"></line>
+              <line x1="12" y1="21" x2="12" y2="23"></line>
+              <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+              <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+              <line x1="1" y1="12" x2="3" y2="12"></line>
+              <line x1="21" y1="12" x2="23" y2="12"></line>
+              <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+              <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+            </svg>
+            <svg class="moon-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <!-- Dynamic App View Port -->
+      <main class="content-viewport" id="app-view">
+        <!-- Rendered by app.js router -->
+      </main>
+
+      <!-- Global Persistent Footer -->
+      <footer class="app-footer">
+        <div class="footer-left">
+          <span class="footer-badge">RollCall v1.2.0</span>
+          <span>Prototype — all data is mock. Demonstrating multi-repo work visibility without surveillance.</span>
+        </div>
+        <div class="footer-right">
+          <span>Repos: acme/api-server • acme/web-app</span>
+          <span class="footer-privacy-tag">Work signals, not productivity scores.</span>
+        </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Right Slide-Over Drawer for PR Details -->
+  <div class="drawer-overlay" id="pr-drawer-overlay">
+    <div class="drawer drawer-right" id="pr-drawer">
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <div class="drawer-tag mono" id="pr-drawer-repo">acme/api-server</div>
+          <h2 class="drawer-title" id="pr-drawer-title">PR Title</h2>
+        </div>
+        <button class="drawer-close-btn" id="pr-drawer-close" aria-label="Close PR details">&times;</button>
+      </div>
+      <div class="drawer-body" id="pr-drawer-content">
+        <!-- Injected dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Right Slide-Over Drawer for Task Details -->
+  <div class="drawer-overlay" id="task-drawer-overlay">
+    <div class="drawer drawer-right" id="task-drawer">
+      <div class="drawer-header">
+        <div class="drawer-title-group">
+          <div class="drawer-tag mono" id="task-drawer-key">ACM-201</div>
+          <h2 class="drawer-title" id="task-drawer-title">Task Title</h2>
+        </div>
+        <button class="drawer-close-btn" id="task-drawer-close" aria-label="Close Task details">&times;</button>
+      </div>
+      <div class="drawer-body" id="task-drawer-content">
+        <!-- Injected dynamically -->
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Container for Custom Reports & Confirmations -->
+  <div class="modal-overlay" id="generic-modal-overlay">
+    <div class="modal-box" id="generic-modal-box">
+      <!-- Injected dynamically -->
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div class="toast-container" id="toast-container"></div>
+
+  <!-- Main JavaScript Logic -->
+  <script src="app.js"></script>
+</body>
+</html>

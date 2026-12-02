@@ -1,0 +1,12 @@
+# Production profile (Render Prod)
+server:
+  servlet:
+    session:
+      cookie:
+        secure: true
+
+logging:
+  level:
+    root: WARN
+    com.rollcall: INFO
+    org.flywaydb: INFO

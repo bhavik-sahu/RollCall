@@ -1,0 +1,6 @@
+# Development profile (GitHub Codespaces & Render Dev)
+logging:
+  level:
+    root: INFO
+    com.rollcall: DEBUG
+    org.flywaydb: INFO

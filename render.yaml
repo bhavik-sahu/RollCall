@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: rollcall-dev
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    region: singapore
+    # Free web services sleep when idle. Change to a paid plan before GitHub webhooks go live (M2), otherwise deliveries are missed.
+    plan: free
+    branch: main
+    autoDeploy: true
+    healthCheckPath: /actuator/health
+    envVars:
+      - key: SPRING_PROFILES_ACTIVE
+        value: dev
+      - key: APP_BASE_URL
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_DIRECT_URL
+        sync: false
+      - key: DATABASE_USER
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: GITHUB_OAUTH_CLIENT_ID
+        sync: false
+      - key: GITHUB_OAUTH_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_APP_ID
+        sync: false
+      - key: GITHUB_APP_SLUG
+        sync: false
+      - key: GITHUB_APP_CLIENT_ID
+        sync: false
+      - key: GITHUB_APP_CLIENT_SECRET
+        sync: false
+      - key: GITHUB_APP_PRIVATE_KEY_BASE64
+        sync: false
+
+# To add a separate PROD service later:
+# Duplicate the service block above with:
+#   name: rollcall-prod
+#   region: singapore
+#   plan: starter            # Prod must use a paid plan (free services sleep when idle)
+#   autoDeploy: false        # Manual deploy only for production
+#   SPRING_PROFILES_ACTIVE: prod
+#   and set separate Neon production DATABASE_URL, DATABASE_DIRECT_URL,
+#   DATABASE_USER, and DATABASE_PASSWORD values in the Render dashboard.
