@@ -61,13 +61,41 @@ public class WebhookProcessingService {
     }
 
     /**
-     * Slow sweep (every 5 minutes) for stale RECEIVED (> 1 min) and retryable FAILED events.
-     * Infrequent so Neon serverless compute can suspend when idle.
+     * Safety-net sweep (default every 30 minutes) for stale RECEIVED (> 1 min), retryable FAILED,
+     * and expired PROCESSING lease rows. Infrequent so Neon serverless compute can suspend when idle.
      */
-    @Scheduled(fixedDelay = 300_000, initialDelay = 300_000)
+    @Scheduled(
+            fixedDelayString = "#{${ingest.sweep-interval-minutes:30} * 60000}",
+            initialDelayString = "#{${ingest.sweep-interval-minutes:30} * 60000}"
+    )
     public void sweepPendingEvents() {
         Instant now = Instant.now();
         Instant staleCutoff = now.minusSeconds(60);
+
+        // 1a) Reclaim expired PROCESSING rows under attempt cap -> RECEIVED
+        jdbcTemplate.update("""
+                UPDATE webhook_event
+                SET status = 'RECEIVED', attempts = attempts + 1, next_attempt_at = ?
+                WHERE status = 'PROCESSING'
+                  AND next_attempt_at <= ?
+                  AND attempts + 1 < ?
+                """,
+                Timestamp.from(now),
+                Timestamp.from(now),
+                properties.maxAttempts()
+        );
+
+        // 1b) Mark expired PROCESSING rows at attempt cap -> FAILED with STUCK_PROCESSING
+        jdbcTemplate.update("""
+                UPDATE webhook_event
+                SET status = 'FAILED', attempts = attempts + 1, last_error = 'STUCK_PROCESSING'
+                WHERE status = 'PROCESSING'
+                  AND next_attempt_at <= ?
+                  AND attempts + 1 >= ?
+                """,
+                Timestamp.from(now),
+                properties.maxAttempts()
+        );
 
         List<UUID> candidateIds = jdbcTemplate.query("""
                 SELECT id
@@ -130,9 +158,11 @@ public class WebhookProcessingService {
                 return null;
             }
             ClaimedEvent ev = rows.get(0);
+            Instant leaseUntil = Instant.now().plusSeconds(600);
             jdbcTemplate.update(
-                    "UPDATE webhook_event SET status = 'PROCESSING', attempts = ? WHERE id = ?",
+                    "UPDATE webhook_event SET status = 'PROCESSING', attempts = ?, next_attempt_at = ? WHERE id = ?",
                     ev.attempts(),
+                    Timestamp.from(leaseUntil),
                     ev.id()
             );
             return ev;
@@ -471,7 +501,8 @@ public class WebhookProcessingService {
 
     private static GitHubPullRequestInfo parsePullRequest(JsonNode prNode, GitHubUserRef author) {
         Instant mergedAt = parseInstant(textOrNull(prNode.get("merged_at")));
-        String state = mergedAt != null ? "merged" : prNode.path("state").asText("open");
+        boolean mergedFlag = prNode.path("merged").asBoolean(false);
+        String state = (mergedAt != null || mergedFlag) ? "merged" : prNode.path("state").asText("open");
         String mergedBy = prNode.hasNonNull("merged_by") ? textOrNull(prNode.get("merged_by").get("login")) : null;
 
         return new GitHubPullRequestInfo(

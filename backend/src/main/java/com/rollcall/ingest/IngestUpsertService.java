@@ -73,7 +73,12 @@ public class IngestUpsertService {
                     merged_at = EXCLUDED.merged_at,
                     merged_by_login = COALESCE(EXCLUDED.merged_by_login, pull_request.merged_by_login),
                     updated_at = EXCLUDED.updated_at
-                WHERE EXCLUDED.updated_at_gh >= pull_request.updated_at_gh
+                WHERE EXCLUDED.updated_at_gh > pull_request.updated_at_gh
+                   OR (
+                       EXCLUDED.updated_at_gh = pull_request.updated_at_gh
+                       AND (CASE EXCLUDED.state WHEN 'merged' THEN 3 WHEN 'closed' THEN 2 ELSE 1 END)
+                           >= (CASE pull_request.state WHEN 'merged' THEN 3 WHEN 'closed' THEN 2 ELSE 1 END)
+                   )
                 """,
                 UUID.randomUUID(), workspaceId, repoId, pr.githubPrId(), pr.number(), title, state, pr.draft(),
                 authorId, authorLogin, nonNull(pr.baseRef()), nonNull(pr.headRef()), nonNull(pr.headSha()),

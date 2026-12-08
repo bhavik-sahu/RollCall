@@ -236,6 +236,7 @@ public class BackfillService {
                     cutoff,
                     maxPrsPerRepo
             );
+            int detailCalls = 0;
             for (GitHubCommitInfo c : repoCommits) {
                 if (filters.isMergeCommit(c.parentCount())) {
                     continue;
@@ -243,12 +244,28 @@ public class BackfillService {
                 if (c.author() != null && filters.isBotAuthor(c.author().type(), c.author().login())) {
                     continue;
                 }
-                if (filters.isOnlyIgnoredFiles(c.filePaths())) {
-                    continue;
+                if (detailCalls < properties.backfillMaxCommitDetailCallsPerRepo()) {
+                    if (isRateLimitLow(installationId)) {
+                        rateLimitStopped = true;
+                        break;
+                    }
+                    List<String> filePaths = gitHubClient.getCommitFilePaths(
+                            installationId,
+                            repo.getFullName(),
+                            c.sha()
+                    );
+                    detailCalls++;
+                    if (filters.isOnlyIgnoredFiles(filePaths)) {
+                        continue;
+                    }
                 }
                 UUID linkedPrId = upsertService.findPullRequestIdByHeadSha(workspaceId, repo.getId(), c.sha()).orElse(null);
                 upsertService.upsertCommit(workspaceId, repo.getId(), c, linkedPrId, repo.getDefaultBranch());
                 commits++;
+            }
+
+            if (rateLimitStopped) {
+                break;
             }
 
             if (isRateLimitLow(installationId)) {

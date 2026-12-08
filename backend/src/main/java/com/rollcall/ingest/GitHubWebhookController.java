@@ -17,27 +17,30 @@ import org.springframework.web.bind.annotation.RestController;
 public class GitHubWebhookController {
 
     private static final Logger log = LoggerFactory.getLogger(GitHubWebhookController.class);
-    static final int MAX_BODY_BYTES = 25 * 1024 * 1024;
 
     private final WebhookSignatureVerifier signatureVerifier;
     private final GitHubWebhookService webhookService;
+    private final IngestProperties properties;
 
     public GitHubWebhookController(
             WebhookSignatureVerifier signatureVerifier,
-            GitHubWebhookService webhookService
+            GitHubWebhookService webhookService,
+            IngestProperties properties
     ) {
         this.signatureVerifier = signatureVerifier;
         this.webhookService = webhookService;
+        this.properties = properties;
     }
 
     @PostMapping("/api/github/webhook")
     public ResponseEntity<Void> receiveWebhook(HttpServletRequest request) throws IOException {
+        int maxBodyBytes = properties.webhookMaxBodyBytes();
         long declaredLength = request.getContentLengthLong();
-        if (declaredLength > MAX_BODY_BYTES) {
+        if (declaredLength > maxBodyBytes) {
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
         }
 
-        byte[] rawBytes = readBoundedBytes(request.getInputStream(), MAX_BODY_BYTES);
+        byte[] rawBytes = readBoundedBytes(request.getInputStream(), maxBodyBytes);
         if (rawBytes == null) {
             return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).build();
         }
@@ -80,8 +83,12 @@ public class GitHubWebhookController {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buffer = new byte[8192];
         int total = 0;
-        int read;
-        while ((read = in.read(buffer)) != -1) {
+        while (true) {
+            int toRead = Math.min(buffer.length, (maxBytes - total) + 1);
+            int read = in.read(buffer, 0, toRead);
+            if (read == -1) {
+                break;
+            }
             total += read;
             if (total > maxBytes) {
                 return null;

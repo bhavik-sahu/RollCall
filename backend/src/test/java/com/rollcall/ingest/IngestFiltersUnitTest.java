@@ -15,10 +15,13 @@ class IngestFiltersUnitTest {
     private final IngestProperties ingestProps = new IngestProperties(
             5,
             30,
+            30,
+            26_214_400,
             14,
             90,
             30,
             500,
+            100,
             100,
             48,
             List.of("package-lock.json", "yarn.lock", "pnpm-lock.yaml", "Cargo.lock", "go.sum", "poetry.lock", "*.min.js", "dist/", "build/")
