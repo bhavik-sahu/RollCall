@@ -47,7 +47,7 @@ Work-visibility backend for project managers (GitHub first, then Jira, Google Ca
    - **Setup URL:** `https://<your-render-dev-host>.onrender.com/api/github/install/callback`
    - Check **"Request user authorization (OAuth) during installation"** (REQUIRED for callback ownership verification).
    - **Repository permissions:** `Metadata: Read-only`, `Pull requests: Read-only`, `Contents: Read-only`, `Checks: Read-only`.
-3. Generate a **Client Secret** (`GITHUB_APP_CLIENT_SECRET`), note the **App ID** (`GITHUB_APP_ID`) and **Client ID** (`GITHUB_APP_CLIENT_ID`), and generate a **Private Key** (`.pem`).
+3. Generate a **Client Secret** (`GITHUB_APP_CLIENT_SECRET`), note the **App ID** (`GITHUB_APP_ID`) and **Client ID** (`GITHUB_APP_CLIENT_ID`), set a **Webhook Secret** (`GITHUB_APP_WEBHOOK_SECRET`), set the **Webhook URL** to `https://<your-render-dev-host>.onrender.com/api/github/webhook`, and generate a **Private Key** (`.pem`).
 4. Base64-encode the PEM file into a single line (no newlines):
    ```bash
    base64 -w 0 < your-app-private-key.pem
@@ -68,6 +68,7 @@ Work-visibility backend for project managers (GitHub first, then Jira, Google Ca
    - `GITHUB_APP_CLIENT_ID`
    - `GITHUB_APP_CLIENT_SECRET`
    - `GITHUB_APP_PRIVATE_KEY_BASE64`
+   - `GITHUB_APP_WEBHOOK_SECRET`
    - `APP_BASE_URL` (e.g. your Codespaces forwarded port-8080 URL, or `http://localhost:8080` via `.devcontainer/devcontainer.json`)
    - `SPRING_PROFILES_ACTIVE` = `dev` (required — there is no silent default profile; `.devcontainer/devcontainer.json` also sets `SPRING_PROFILES_ACTIVE=dev` via `remoteEnv` for convenience in Codespaces)
 

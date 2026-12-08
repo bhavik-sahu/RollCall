@@ -4,6 +4,7 @@ import com.rollcall.common.ResourceNotFoundException;
 import com.rollcall.github.GitHubClient.GitHubRepoInfo;
 import com.rollcall.github.GitHubDtos.AvailableRepoResponse;
 import com.rollcall.github.GitHubDtos.TrackedRepoResponse;
+import com.rollcall.ingest.BackfillService;
 import java.time.Instant;
 import java.util.HashSet;
 import java.util.List;
@@ -15,6 +16,8 @@ import java.util.stream.Collectors;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @Service
 public class GitHubRepoService {
@@ -23,17 +26,20 @@ public class GitHubRepoService {
     private final GitHubRepoRepository repoRepository;
     private final GitHubInstallationService installationService;
     private final GitHubClient gitHubClient;
+    private final BackfillService backfillService;
 
     public GitHubRepoService(
             GitHubInstallationRepository installationRepository,
             GitHubRepoRepository repoRepository,
             GitHubInstallationService installationService,
-            GitHubClient gitHubClient
+            GitHubClient gitHubClient,
+            BackfillService backfillService
     ) {
         this.installationRepository = installationRepository;
         this.repoRepository = repoRepository;
         this.installationService = installationService;
         this.gitHubClient = gitHubClient;
+        this.backfillService = backfillService;
     }
 
     @Transactional(readOnly = true)
@@ -86,10 +92,14 @@ public class GitHubRepoService {
                 .collect(Collectors.toMap(GitHubRepo::getGithubRepoId, Function.identity()));
 
         Instant now = Instant.now();
+        boolean hasNewlyTracked = false;
         for (GitHubRepoInfo live : liveRepos) {
             boolean shouldTrack = requestedIds.contains(live.githubRepoId());
             GitHubRepo entity = existingById.get(live.githubRepoId());
             if (entity != null) {
+                if (shouldTrack && !entity.isTracked()) {
+                    hasNewlyTracked = true;
+                }
                 entity.setFullName(live.fullName());
                 entity.setPrivate(live.isPrivate());
                 entity.setDefaultBranch(live.defaultBranch());
@@ -97,6 +107,9 @@ public class GitHubRepoService {
                 entity.setUpdatedAt(now);
                 repoRepository.save(entity);
             } else {
+                if (shouldTrack) {
+                    hasNewlyTracked = true;
+                }
                 GitHubRepo created = new GitHubRepo(
                         UUID.randomUUID(),
                         workspaceId,
@@ -119,6 +132,15 @@ public class GitHubRepoService {
                 existing.setUpdatedAt(now);
                 repoRepository.save(existing);
             }
+        }
+
+        if (hasNewlyTracked && TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    backfillService.startBackfillIfNoneRunning(workspaceId);
+                }
+            });
         }
 
         return listTrackedRepos(workspaceId);

@@ -17,7 +17,8 @@ public record GitHubProperties(
             @NotBlank String slug,
             @NotBlank String clientId,
             @NotBlank String clientSecret,
-            @NotBlank String privateKeyBase64
+            @NotBlank String privateKeyBase64,
+            @NotBlank String webhookSecret
     ) {
     }
 }

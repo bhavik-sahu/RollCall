@@ -79,6 +79,7 @@ class AuthAndWorkspaceIntegrationTest {
         registry.add("GITHUB_APP_CLIENT_ID", () -> "test-app-client-id");
         registry.add("GITHUB_APP_CLIENT_SECRET", () -> "test-app-client-secret");
         registry.add("GITHUB_APP_PRIVATE_KEY_BASE64", AuthAndWorkspaceIntegrationTest::generateFakeBase64Pem);
+        registry.add("GITHUB_APP_WEBHOOK_SECRET", () -> "test-webhook-secret");
     }
 
     private static String generateFakeBase64Pem() {
@@ -233,7 +234,10 @@ class AuthAndWorkspaceIntegrationTest {
                 Arguments.of(HttpMethod.DELETE, "/github/installation", null),
                 Arguments.of(HttpMethod.GET, "/github/repos/available", null),
                 Arguments.of(HttpMethod.PUT, "/github/repos/tracked", "{\"githubRepoIds\":[]}"),
-                Arguments.of(HttpMethod.GET, "/repos", null)
+                Arguments.of(HttpMethod.GET, "/repos", null),
+                Arguments.of(HttpMethod.POST, "/github/backfill", null),
+                Arguments.of(HttpMethod.GET, "/github/backfill", null),
+                Arguments.of(HttpMethod.GET, "/ingest/status", null)
         );
     }
 

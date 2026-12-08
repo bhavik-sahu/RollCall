@@ -1,6 +1,7 @@
 package com.rollcall.common;
 
 import com.rollcall.github.GitHubInstallationUnavailableException;
+import com.rollcall.github.GitHubRateLimitException;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -45,6 +46,13 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.BAD_GATEWAY)
                 .body(ApiErrorResponse.of(GitHubInstallationUnavailableException.CODE,
                         "GitHub installation is unavailable"));
+    }
+
+    @ExceptionHandler(GitHubRateLimitException.class)
+    public ResponseEntity<ApiErrorResponse> handleGitHubRateLimit(GitHubRateLimitException ex) {
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
+                .body(ApiErrorResponse.of(GitHubRateLimitException.CODE,
+                        "GitHub API rate limit exceeded; please retry later"));
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class})

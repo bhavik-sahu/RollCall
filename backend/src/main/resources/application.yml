@@ -97,6 +97,27 @@ github:
     client-id: ${GITHUB_APP_CLIENT_ID}
     client-secret: ${GITHUB_APP_CLIENT_SECRET}
     private-key-base64: ${GITHUB_APP_PRIVATE_KEY_BASE64}
+    webhook-secret: ${GITHUB_APP_WEBHOOK_SECRET}
+
+ingest:
+  max-attempts: 5
+  backoff-base-seconds: 30
+  payload-retention-days: 14
+  webhook-retention-days: 90
+  backfill-days: 30
+  backfill-max-prs-per-repo: 500
+  backfill-min-rate-limit-remaining: 100
+  reconcile-hours: 48
+  ignored-lockfiles:
+    - package-lock.json
+    - yarn.lock
+    - pnpm-lock.yaml
+    - Cargo.lock
+    - go.sum
+    - poetry.lock
+    - "*.min.js"
+    - "dist/"
+    - "build/"
 
 # Actuator — expose ONLY /actuator/health with database check included
 management:

@@ -90,6 +90,7 @@ class GitHubConnectionIntegrationTest {
         registry.add("GITHUB_APP_CLIENT_ID", () -> "test-app-client-id");
         registry.add("GITHUB_APP_CLIENT_SECRET", () -> "test-app-client-secret");
         registry.add("GITHUB_APP_PRIVATE_KEY_BASE64", GitHubConnectionIntegrationTest::generateFakeBase64Pem);
+        registry.add("GITHUB_APP_WEBHOOK_SECRET", () -> "test-webhook-secret");
         registry.add("GITHUB_API_BASE_URL", WIREMOCK::baseUrl);
         registry.add("GITHUB_WEB_BASE_URL", WIREMOCK::baseUrl);
     }
@@ -417,6 +418,175 @@ class GitHubConnectionIntegrationTest {
                 Integer.class,
                 wsId.toString()
         )).isEqualTo(1);
+    }
+
+    @Test
+    void gitHubErrorClassificationMarksErrorOnlyForPermanentInstallationFailures() throws Exception {
+        RollCallPrincipal pm = upsertUser("80010", "err-cls-pm", "Error Class PM");
+        UUID wsId = createWorkspace(pm, "Error Classification WS");
+        connectInstallation(pm, wsId, 6001L, "acme-err", "code-err");
+
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/app/installations/6001/access_tokens"))
+                .willReturn(aResponse()
+                        .withStatus(201)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"token\":\"tok-6001\",\"expires_at\":\"2099-01-01T00:00:00Z\"}")));
+
+        // 1. 403 + Retry-After -> 503 RATE_LIMITED, status remains ACTIVE
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .willReturn(aResponse()
+                        .withStatus(403)
+                        .withHeader("Retry-After", "60")
+                        .withBody("{\"message\":\"SECRET_RATE_LIMIT_BODY_1\"}")));
+
+        MvcResult r1 = mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("RATE_LIMITED"))
+                .andReturn();
+        assertThat(r1.getResponse().getContentAsString()).doesNotContain("SECRET_RATE_LIMIT_BODY_1");
+        assertInstallationStatus(wsId, "ACTIVE", null);
+
+        // 2. 403 + X-RateLimit-Remaining: 0 -> 503 RATE_LIMITED, status remains ACTIVE
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .willReturn(aResponse()
+                        .withStatus(403)
+                        .withHeader("X-RateLimit-Remaining", "0")
+                        .withBody("{\"message\":\"SECRET_RATE_LIMIT_BODY_2\"}")));
+
+        MvcResult r2 = mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("RATE_LIMITED"))
+                .andReturn();
+        assertThat(r2.getResponse().getContentAsString()).doesNotContain("SECRET_RATE_LIMIT_BODY_2");
+        assertInstallationStatus(wsId, "ACTIVE", null);
+
+        // 3. 429 -> 503 RATE_LIMITED, status remains ACTIVE
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .willReturn(aResponse()
+                        .withStatus(429)
+                        .withBody("{\"message\":\"SECRET_429_BODY\"}")));
+
+        MvcResult r3 = mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.error").value("RATE_LIMITED"))
+                .andReturn();
+        assertThat(r3.getResponse().getContentAsString()).doesNotContain("SECRET_429_BODY");
+        assertInstallationStatus(wsId, "ACTIVE", null);
+
+        // 4. 500 -> transient failure, status remains ACTIVE
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .willReturn(aResponse()
+                        .withStatus(500)
+                        .withBody("{\"message\":\"SECRET_500_BODY\"}")));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm))))
+                .isInstanceOf(Exception.class);
+        assertInstallationStatus(wsId, "ACTIVE", null);
+
+        // 5. 401 that succeeds on retry -> 200, status remains ACTIVE
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/app/installations/6001/access_tokens"))
+                .inScenario("401-retry-ok")
+                .whenScenarioStateIs("Started")
+                .willReturn(aResponse()
+                        .withStatus(201)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"token\":\"tok-expired\",\"expires_at\":\"2099-01-01T00:00:00Z\"}"))
+                .willSetStateTo("refreshed"));
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/app/installations/6001/access_tokens"))
+                .inScenario("401-retry-ok")
+                .whenScenarioStateIs("refreshed")
+                .willReturn(aResponse()
+                        .withStatus(201)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"token\":\"tok-fresh\",\"expires_at\":\"2099-01-01T00:00:00Z\"}")));
+
+        // Force cache eviction by returning 401 on tok-6001 / tok-expired, then 200 on tok-fresh
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .withHeader("Authorization", equalTo("Bearer tok-6001"))
+                .willReturn(aResponse().withStatus(401).withBody("{\"message\":\"SECRET_401_ONCE\"}")));
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .withHeader("Authorization", equalTo("Bearer tok-expired"))
+                .willReturn(aResponse().withStatus(401).withBody("{\"message\":\"SECRET_401_ONCE\"}")));
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .withHeader("Authorization", equalTo("Bearer tok-fresh"))
+                .willReturn(aResponse()
+                        .withStatus(200)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"repositories\":[{\"id\":61,\"full_name\":\"acme-err/one\",\"private\":true,\"default_branch\":\"main\"}]}")));
+
+        mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(1));
+        assertInstallationStatus(wsId, "ACTIVE", null);
+
+        // 6. 401 that fails twice -> 502 INSTALLATION_UNAVAILABLE, status becomes ERROR
+        WIREMOCK.stubFor(WireMock.post(urlEqualTo("/app/installations/6001/access_tokens"))
+                .willReturn(aResponse()
+                        .withStatus(201)
+                        .withHeader("Content-Type", "application/json")
+                        .withBody("{\"token\":\"tok-bad\",\"expires_at\":\"2099-01-01T00:00:00Z\"}")));
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .willReturn(aResponse().withStatus(401).withBody("{\"message\":\"SECRET_401_TWICE\"}")));
+
+        MvcResult r6 = mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.error").value("INSTALLATION_UNAVAILABLE"))
+                .andReturn();
+        assertThat(r6.getResponse().getContentAsString()).doesNotContain("SECRET_401_TWICE");
+        assertInstallationStatus(wsId, "ERROR", "INSTALLATION_UNAVAILABLE");
+
+        // Reset status to ACTIVE for case 7
+        resetInstallationActive(wsId);
+
+        // 7. Plain 403 (suspended/revoked, no rate-limit headers) -> 502 INSTALLATION_UNAVAILABLE, status becomes ERROR
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .willReturn(aResponse().withStatus(403).withBody("{\"message\":\"SECRET_403_SUSPENDED\"}")));
+
+        MvcResult r7 = mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.error").value("INSTALLATION_UNAVAILABLE"))
+                .andReturn();
+        assertThat(r7.getResponse().getContentAsString()).doesNotContain("SECRET_403_SUSPENDED");
+        assertInstallationStatus(wsId, "ERROR", "INSTALLATION_UNAVAILABLE");
+
+        // Reset status to ACTIVE for case 8
+        resetInstallationActive(wsId);
+
+        // 8. Plain 404 -> 502 INSTALLATION_UNAVAILABLE, status becomes ERROR
+        WIREMOCK.stubFor(WireMock.get(urlEqualTo("/installation/repositories?per_page=100&page=1"))
+                .willReturn(aResponse().withStatus(404).withBody("{\"message\":\"SECRET_404_GONE\"}")));
+
+        MvcResult r8 = mockMvc.perform(get("/api/workspaces/{id}/github/repos/available", wsId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isBadGateway())
+                .andExpect(jsonPath("$.error").value("INSTALLATION_UNAVAILABLE"))
+                .andReturn();
+        assertThat(r8.getResponse().getContentAsString()).doesNotContain("SECRET_404_GONE");
+        assertInstallationStatus(wsId, "ERROR", "INSTALLATION_UNAVAILABLE");
+    }
+
+    private void assertInstallationStatus(UUID wsId, String expectedStatus, String expectedError) {
+        Map<String, Object> row = jdbcTemplate.queryForMap(
+                "SELECT status, last_error FROM github_installation WHERE workspace_id = ?::uuid",
+                wsId.toString()
+        );
+        assertThat(row.get("status")).isEqualTo(expectedStatus);
+        assertThat(row.get("last_error")).isEqualTo(expectedError);
+    }
+
+    private void resetInstallationActive(UUID wsId) {
+        jdbcTemplate.update(
+                "UPDATE github_installation SET status = 'ACTIVE', last_error = NULL WHERE workspace_id = ?::uuid",
+                wsId.toString()
+        );
     }
 
     private RollCallPrincipal upsertUser(String externalId, String login, String name) {

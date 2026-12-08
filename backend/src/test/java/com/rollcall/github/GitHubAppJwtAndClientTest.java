@@ -110,7 +110,7 @@ class GitHubAppJwtAndClientTest {
         GitHubProperties props = new GitHubProperties(
                 wireMock.baseUrl(),
                 wireMock.baseUrl(),
-                new GitHubProperties.App("98765", "rollcall-test", "cid", "csec", base64Pkcs8Pem)
+                new GitHubProperties.App("98765", "rollcall-test", "cid", "csec", base64Pkcs8Pem, "whsec")
         );
         GitHubAppJwtProvider jwtProvider = new GitHubAppJwtProvider("98765", (RSAPrivateKey) keyPair.getPrivate(), mutableClock);
         RestClientGitHubClient client = new RestClientGitHubClient(RestClient.builder(), props, jwtProvider, mutableClock);
@@ -183,7 +183,7 @@ class GitHubAppJwtAndClientTest {
         GitHubProperties props = new GitHubProperties(
                 wireMock.baseUrl(),
                 wireMock.baseUrl(),
-                new GitHubProperties.App("98765", "rollcall-test", "cid", "csec", base64Pkcs8Pem)
+                new GitHubProperties.App("98765", "rollcall-test", "cid", "csec", base64Pkcs8Pem, "whsec")
         );
         GitHubAppJwtProvider jwtProvider = new GitHubAppJwtProvider(props);
         RestClientGitHubClient client = new RestClientGitHubClient(RestClient.builder(), props, jwtProvider);
@@ -223,7 +223,7 @@ class GitHubAppJwtAndClientTest {
         GitHubProperties props = new GitHubProperties(
                 wireMock.baseUrl(),
                 wireMock.baseUrl(),
-                new GitHubProperties.App("98765", "rollcall-test", "cid", "csec", base64Pkcs8Pem)
+                new GitHubProperties.App("98765", "rollcall-test", "cid", "csec", base64Pkcs8Pem, "whsec")
         );
         GitHubAppJwtProvider jwtProvider = new GitHubAppJwtProvider(props);
         RestClientGitHubClient client = new RestClientGitHubClient(RestClient.builder(), props, jwtProvider);

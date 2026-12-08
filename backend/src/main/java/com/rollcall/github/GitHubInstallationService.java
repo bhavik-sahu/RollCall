@@ -113,8 +113,7 @@ public class GitHubInstallationService {
             boolean ownsInstallation = userInstallations.stream()
                     .anyMatch(inst -> inst.installationId() == installationId);
             if (!ownsInstallation) {
-                log.warn("Rejected GitHub installation callback: installationId={} not owned by current user",
-                        installationId);
+                log.warn("Rejected GitHub installation callback: installation not owned by current user");
                 return errorUrl;
             }
 
@@ -142,7 +141,7 @@ public class GitHubInstallationService {
             log.warn("Rejected GitHub installation callback due to uniqueness constraint");
             return errorUrl;
         } catch (Exception ex) {
-            log.warn("GitHub installation callback failed: {}", ex.getMessage());
+            log.warn("GitHub installation callback failed: {}", ex.getClass().getSimpleName());
             return errorUrl;
         }
     }

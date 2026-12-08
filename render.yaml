@@ -37,6 +37,8 @@ services:
         sync: false
       - key: GITHUB_APP_PRIVATE_KEY_BASE64
         sync: false
+      - key: GITHUB_APP_WEBHOOK_SECRET
+        sync: false
 
 # To add a separate PROD service later:
 # Duplicate the service block above with:

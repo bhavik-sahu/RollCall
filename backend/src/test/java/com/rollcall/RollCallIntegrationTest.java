@@ -45,6 +45,7 @@ class RollCallIntegrationTest {
         registry.add("GITHUB_APP_CLIENT_ID", () -> "test-app-client-id");
         registry.add("GITHUB_APP_CLIENT_SECRET", () -> "test-app-client-secret");
         registry.add("GITHUB_APP_PRIVATE_KEY_BASE64", RollCallIntegrationTest::generateFakeBase64Pem);
+        registry.add("GITHUB_APP_WEBHOOK_SECRET", () -> "test-webhook-secret");
     }
 
     private static String generateFakeBase64Pem() {
