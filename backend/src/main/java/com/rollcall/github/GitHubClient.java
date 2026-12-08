@@ -32,6 +32,8 @@ public interface GitHubClient {
             int maxCommits
     );
 
+    List<String> getCommitFilePaths(long installationId, String fullName, String sha);
+
     List<GitHubIssueInfo> listIssues(
             long installationId,
             String fullName,

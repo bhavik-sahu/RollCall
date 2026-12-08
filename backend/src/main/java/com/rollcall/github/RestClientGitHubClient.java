@@ -328,6 +328,27 @@ public class RestClientGitHubClient implements GitHubClient {
     }
 
     @Override
+    public List<String> getCommitFilePaths(long installationId, String fullName, String sha) {
+        String[] ownerRepo = splitFullName(fullName);
+        return executeWithInstallationToken(installationId, token -> {
+            ResponseEntity<CommitListPayload> response = apiClient.get()
+                    .uri("/repos/{owner}/{repo}/commits/{sha}", ownerRepo[0], ownerRepo[1], sha)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                    .retrieve()
+                    .toEntity(CommitListPayload.class);
+            recordRateLimit(installationId, response.getHeaders());
+            CommitListPayload body = response.getBody();
+            if (body == null || body.files() == null) {
+                return List.of();
+            }
+            return body.files().stream()
+                    .map(CommitFilePayload::filename)
+                    .filter(f -> f != null && !f.isBlank())
+                    .toList();
+        });
+    }
+
+    @Override
     public List<GitHubIssueInfo> listIssues(
             long installationId,
             String fullName,
@@ -607,11 +628,12 @@ public class RestClientGitHubClient implements GitHubClient {
             @JsonProperty("updated_at") String updatedAt,
             @JsonProperty("closed_at") String closedAt,
             @JsonProperty("merged_at") String mergedAt,
+            boolean merged,
             @JsonProperty("merged_by") UserPayload mergedBy
     ) {
         GitHubPullRequestInfo toDomain() {
-            Instant merged = parseInstant(mergedAt);
-            String resolvedState = merged != null ? "merged" : (state != null ? state : "open");
+            Instant mergedInstant = parseInstant(mergedAt);
+            String resolvedState = (mergedInstant != null || merged) ? "merged" : (state != null ? state : "open");
             return new GitHubPullRequestInfo(
                     id,
                     number,
@@ -628,7 +650,7 @@ public class RestClientGitHubClient implements GitHubClient {
                     parseInstant(createdAt),
                     parseInstant(updatedAt),
                     parseInstant(closedAt),
-                    merged,
+                    mergedInstant,
                     mergedBy != null ? mergedBy.login() : null
             );
         }

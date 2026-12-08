@@ -102,10 +102,13 @@ github:
 ingest:
   max-attempts: 5
   backoff-base-seconds: 30
+  sweep-interval-minutes: 30
+  webhook-max-body-bytes: 26214400
   payload-retention-days: 14
   webhook-retention-days: 90
   backfill-days: 30
   backfill-max-prs-per-repo: 500
+  backfill-max-commit-detail-calls-per-repo: 100
   backfill-min-rate-limit-remaining: 100
   reconcile-hours: 48
   ignored-lockfiles:

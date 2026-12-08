@@ -44,9 +44,9 @@
 - **Decision:** Installation access tokens are cached in memory (`ConcurrentHashMap`) per `installation_id` and refreshed when less than 5 minutes remain (with a single retry on `401`). Neither App installation tokens nor user OAuth tokens are persisted to PostgreSQL or logged.
 - **Trade-off:** Tokens are re-fetched from GitHub after container restarts, but zero GitHub credentials are stored at rest.
 
-## 17. Async Webhook Processing & Slow 5-Minute Sweep
-- **Decision:** `POST /api/github/webhook` verifies `X-Hub-Signature-256` (constant-time HMAC-SHA256) on raw bytes (capped at 25 MB), stores idempotently by `delivery_id`, returns `202` immediately, and triggers a bounded `@Async` executor. A fallback sweep runs every 5 minutes (not every few seconds) using `SELECT ... FOR UPDATE SKIP LOCKED`.
-- **Trade-off:** Delayed retries take up to 5 minutes, but Neon's serverless compute can suspend during idle periods.
+## 17. Async Webhook Processing & Slow 30-Minute Safety-Net Sweep
+- **Decision:** `POST /api/github/webhook` verifies `X-Hub-Signature-256` (constant-time HMAC-SHA256) on raw bytes (capped at 25 MB), stores idempotently by `delivery_id`, returns `202` immediately, and triggers a bounded `@Async` executor. A safety-net sweep runs every 30 minutes (`ingest.sweep-interval-minutes`, default 30) using `SELECT ... FOR UPDATE SKIP LOCKED` and a 10-minute `PROCESSING` lease.
+- **Trade-off:** Delayed retries or crash recovery take up to 30 minutes, but webhooks normally process immediately via `@Async` and a 30-minute cadence avoids keeping Neon's serverless compute awake during idle periods.
 
 ## 18. Data Minimization & Out-of-Order Protection
 - **Decision:** RollCall stores PR/review/commit/check-run/issue metadata without diffs, patches, file contents, or email addresses, and does not store `member_id` on telemetry rows (mapped at read time via `member_identity.external_id`). Upserts enforce `WHERE excluded.updated_at >= existing.updated_at` so out-of-order webhooks never overwrite newer state.
