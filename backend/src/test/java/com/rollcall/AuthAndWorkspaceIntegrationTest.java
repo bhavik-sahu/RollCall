@@ -237,7 +237,13 @@ class AuthAndWorkspaceIntegrationTest {
                 Arguments.of(HttpMethod.GET, "/repos", null),
                 Arguments.of(HttpMethod.POST, "/github/backfill", null),
                 Arguments.of(HttpMethod.GET, "/github/backfill", null),
-                Arguments.of(HttpMethod.GET, "/ingest/status", null)
+                Arguments.of(HttpMethod.GET, "/ingest/status", null),
+                Arguments.of(HttpMethod.GET, "/pull-requests", null),
+                Arguments.of(HttpMethod.GET, "/pull-requests/" + UUID.randomUUID(), null),
+                Arguments.of(HttpMethod.GET, "/team", null),
+                Arguments.of(HttpMethod.GET, "/developers/12345/profile", null),
+                Arguments.of(HttpMethod.GET, "/activity", null),
+                Arguments.of(HttpMethod.GET, "/repos/summary", null)
         );
     }
 

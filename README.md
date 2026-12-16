@@ -136,4 +136,47 @@ await fetch(`/api/workspaces/${WORKSPACE_ID}/github/repos/tracked`, {
 // 4. Note: Disconnecting via DELETE /api/workspaces/${WORKSPACE_ID}/github/installation
 // removes RollCall rows only; you must also uninstall the app on GitHub.
 ```
+
+### 8. Core Read APIs (M4)
+
+All endpoints below are scoped under `/api/workspaces/{id}` and require an authenticated session. Non-members receive `404` with an identical generic body. Only `tracked = true` repositories are visible.
+
+| Endpoint | Role Rules | Query Params | Summary |
+|---|---|---|---|
+| `GET /pull-requests` | `PM`: all; `DEVELOPER`: own authored PRs only (`404` if `author` is someone else) | `repo`, `state` (`open\|merged\|closed\|draft`), `author`, `q` (max 100 chars), `from`, `to` (max 90d), `cursor`, `limit` (default 25, max 100) | Paginated PRs with activity in range, `ciStatus`, `reviewSummary` |
+| `GET /pull-requests/{prId}` | `PM`: any tracked PR; `DEVELOPER`: own authored PRs only (`404` otherwise) | — | PR detail with `reviews`, linked `commits`, and `checkRuns` |
+| `GET /team` | `PM`: full metrics (capped at 200); `DEVELOPER`: identity + `repos` only (no counts/timestamps) | `repo`, `from`, `to` | Active non-bot contributors in range |
+| `GET /developers/{githubId}/profile` | `PM`: any contributor; `DEVELOPER`: self only (`404` for others) | `repo`, `from`, `to`, `cursor`, `limit` | Header, counts, `timeline`, `pullRequests`, `reviews` |
+| `GET /activity` | `PM`: all; `DEVELOPER`: own entries only (`404` if `author` is someone else) | `repo`, `author`, `type` (`commit\|pr_opened\|pr_merged\|pr_closed\|review`), `from`, `to`, `cursor`, `limit` | Chronological workspace activity feed |
+| `GET /repos/summary` | `PM` only (`403` for `DEVELOPER`) | `from`, `to` | Per-tracked-repo summary cards (`openPrs`, `mergedInRange`, `waitingForReview`, `failingCi`, `contributorsCount`) |
+
+Example `GET /api/workspaces/{id}/pull-requests` response:
+```json
+{
+  "items": [
+    {
+      "id": "...",
+      "repo": { "id": "...", "fullName": "acme/api" },
+      "number": 101,
+      "title": "Add JWT cache",
+      "state": "open",
+      "draft": false,
+      "author": { "githubId": 1002, "login": "dev-one", "memberLinked": true },
+      "headRef": "feat/jwt",
+      "baseRef": "main",
+      "additions": 120,
+      "deletions": 15,
+      "changedFiles": 4,
+      "createdAt": "2026-12-10T10:00:00Z",
+      "updatedAt": "2026-12-12T08:00:00Z",
+      "mergedAt": null,
+      "closedAt": null,
+      "ageDays": 2,
+      "ciStatus": "PASSING",
+      "reviewSummary": { "approvals": 1, "changesRequested": 0, "comments": 0, "reviewers": ["pm-lead"] }
+    }
+  ],
+  "nextCursor": "MTczNDAxMjAwMDowfC4uLg"
+}
+```
 "# RollCall" 

@@ -1,6 +1,7 @@
 package com.rollcall.github;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.repository.Repository;
 
@@ -11,6 +12,8 @@ import org.springframework.data.repository.Repository;
 public interface GitHubRepoRepository extends Repository<GitHubRepo, UUID> {
 
     GitHubRepo save(GitHubRepo repo);
+
+    Optional<GitHubRepo> findByIdAndWorkspaceIdAndTrackedTrue(UUID id, UUID workspaceId);
 
     List<GitHubRepo> findAllByWorkspaceIdOrderByFullNameAsc(UUID workspaceId);
 
