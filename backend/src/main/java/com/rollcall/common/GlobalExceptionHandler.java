@@ -2,6 +2,7 @@ package com.rollcall.common;
 
 import com.rollcall.github.GitHubInstallationUnavailableException;
 import com.rollcall.github.GitHubRateLimitException;
+import jakarta.validation.ConstraintViolationException;
 import java.util.stream.Collectors;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -55,7 +56,11 @@ public class GlobalExceptionHandler {
                         "GitHub API rate limit exceeded; please retry later"));
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({
+            IllegalArgumentException.class,
+            MethodArgumentTypeMismatchException.class,
+            ConstraintViolationException.class
+    })
     public ResponseEntity<ApiErrorResponse> handleBadRequest(Exception ex) {
         return ResponseEntity.status(HttpStatus.BAD_REQUEST)
                 .body(ApiErrorResponse.of("BAD_REQUEST", ex.getMessage()));

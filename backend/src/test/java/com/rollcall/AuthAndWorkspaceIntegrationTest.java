@@ -237,7 +237,20 @@ class AuthAndWorkspaceIntegrationTest {
                 Arguments.of(HttpMethod.GET, "/repos", null),
                 Arguments.of(HttpMethod.POST, "/github/backfill", null),
                 Arguments.of(HttpMethod.GET, "/github/backfill", null),
-                Arguments.of(HttpMethod.GET, "/ingest/status", null)
+                Arguments.of(HttpMethod.GET, "/ingest/status", null),
+                Arguments.of(HttpMethod.GET, "/pull-requests", null),
+                Arguments.of(HttpMethod.GET, "/pull-requests/" + UUID.randomUUID(), null),
+                Arguments.of(HttpMethod.GET, "/team", null),
+                Arguments.of(HttpMethod.GET, "/developers/12345/profile", null),
+                Arguments.of(HttpMethod.GET, "/activity", null),
+                Arguments.of(HttpMethod.GET, "/repos/summary", null),
+                Arguments.of(HttpMethod.GET, "/flags", null),
+                Arguments.of(HttpMethod.POST, "/flags/dismiss", "{\"rule\":\"STALE_REVIEW\",\"subjectKey\":\"pr:00000000-0000-0000-0000-000000000000\"}"),
+                Arguments.of(HttpMethod.DELETE, "/flags/dismiss", "{\"rule\":\"STALE_REVIEW\",\"subjectKey\":\"pr:00000000-0000-0000-0000-000000000000\"}"),
+                Arguments.of(HttpMethod.GET, "/settings", null),
+                Arguments.of(HttpMethod.PATCH, "/settings", "{\"staleReviewDays\":3}"),
+                Arguments.of(HttpMethod.GET, "/summary", null),
+                Arguments.of(HttpMethod.GET, "/standup", null)
         );
     }
 

@@ -71,3 +71,31 @@
 ## 12. Public `/api/ping` (M1 Revisit)
 - **Decision:** `/api/ping` remains public for quick uptime checks, returning only `{status, time}` (UTC) with no profile, Flyway version, or internal metadata.
 - **Trade-off:** Minimal unauthenticated surface area while keeping synthetic health checks simple.
+
+## 13. Contributor vs Member Model (M4)
+- **Decision:** Telemetry rows (`pull_request`, `pr_review`, `commit`) store GitHub numeric IDs and logins, never `member_id`. At read time, contributors are left-joined to `member_identity` (`provider='github'`) and `workspace_member` of the target workspace (`memberLinked=true/false`), with bots excluded and no emails ever returned.
+- **Trade-off:** Contributors who have never logged into RollCall still appear in `/team` and `/developers/{githubId}/profile` (`memberLinked=false`), and linking a GitHub account later retroactively links their history.
+
+## 14. Returning 404 to Developers Requesting Other Contributors (M4)
+- **Decision:** When a `DEVELOPER` requests another contributor's profile, PR detail, or filters `/pull-requests` or `/activity` by another `author`, RollCall returns `404 Not Found` instead of `403 Forbidden` or an empty list.
+- **Trade-off:** Prevents developers from probing whether a given contributor ID or PR UUID exists in the workspace.
+
+## 15. Keyset Pagination & 200-Contributor Cap on `/team` (M4)
+- **Decision:** Paginated read APIs (`/pull-requests`, `/activity`, `/developers/{githubId}/profile`) use opaque base64url keyset cursors `(timestamp, id)` with `limit` capped at 100 (no `OFFSET`). `GET /team` is unpaginated but capped at 200 contributors ordered by `lastActivityAt DESC, login ASC`.
+- **Trade-off:** Keyset pagination guarantees stable, duplicate-free paging even under concurrent ingestion and avoids `OFFSET` scans at 5,000+ PRs.
+
+## 16. Activity-in-Range Semantic for Pull Requests (M4)
+- **Decision:** A PR is included in `[from, to]` if it was created, updated, merged, closed, or received a review within `[from, to]`, appearing at most once.
+- **Trade-off:** A PR opened last week and merged today still surfaces in the default 7-day window without duplicating rows.
+
+## 17. Evaluate-on-Read Flags vs Stored Flags (M5)
+- **Decision:** Flags are evaluated deterministically on read from `pull_request`, `pr_review`, `check_run`, and `commit` using `workspace_settings` and `flag_dismissal`. Only settings and dismissals are persisted.
+- **Trade-off:** Flags never go stale when thresholds change or new webhooks arrive, and zero background jobs are needed (keeping Neon compute idle).
+
+## 18. Inclusive Threshold Boundaries (M5)
+- **Decision:** All M5 flag thresholds (`stale_review_days`, `large_pr_lines`, `quiet_days`, `changes_requested_stale_days`, `bottleneck_share_percent`, `bottleneck_min_reviews`, and 2x severity escalations) trigger inclusively (`>=` / `<=` at the exact boundary).
+- **Trade-off:** Predictable, easy-to-test boundaries without off-by-one ambiguity.
+
+## 19. DEVELOPER Flag Visibility & Neutral Inactivity Wording (M5)
+- **Decision:** `DEVELOPER` callers only see PR-level flags on their own PRs (never `QUIET_CONTRIBUTOR` or `REVIEW_BOTTLENECK`, and never other contributors' PR flags). `QUIET_CONTRIBUTOR` uses the neutral wording `"No GitHub activity for N days"` and never labels contributors as `"idle"` or `"not working"`.
+- **Trade-off:** Preserves developer autonomy and avoids punitive framing while surfacing actionable PR blockers.
