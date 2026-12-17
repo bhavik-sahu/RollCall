@@ -17,6 +17,7 @@ import com.rollcall.report.ReadApiQuerySupport.KeysetCursor;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -41,10 +42,12 @@ public class PullRequestReadService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ReadApiQuerySupport querySupport;
+    private final Clock clock;
 
-    public PullRequestReadService(JdbcTemplate jdbcTemplate, ReadApiQuerySupport querySupport) {
+    public PullRequestReadService(JdbcTemplate jdbcTemplate, ReadApiQuerySupport querySupport, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.querySupport = querySupport;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -181,10 +184,10 @@ public class PullRequestReadService {
         );
 
         List<PrCheckRunDetail> checkRuns = jdbcTemplate.query("""
-                SELECT name, status, conclusion
+                SELECT DISTINCT ON (name) name, status, conclusion
                 FROM check_run
                 WHERE workspace_id = ? AND repo_id = ? AND head_sha = ?
-                ORDER BY name ASC, id ASC
+                ORDER BY name ASC, updated_at DESC, id DESC
                 """,
                 (rs, rowNum) -> new PrCheckRunDetail(
                         rs.getString("name"),
@@ -213,7 +216,7 @@ public class PullRequestReadService {
                 pr.updatedAt(),
                 pr.mergedAt(),
                 pr.closedAt(),
-                computeAgeDays(pr),
+                computeAgeDays(pr, clock.instant()),
                 ciStatus,
                 reviewSummary,
                 reviews,
@@ -384,7 +387,7 @@ public class PullRequestReadService {
                     pr.updatedAt(),
                     pr.mergedAt(),
                     pr.closedAt(),
-                    computeAgeDays(pr),
+                    computeAgeDays(pr, clock.instant()),
                     ci,
                     rs
             ));
@@ -456,9 +459,11 @@ public class PullRequestReadService {
         jdbcTemplate.query(
                 (Connection con) -> {
                     var ps = con.prepareStatement("""
-                            SELECT repo_id, head_sha, name, status, conclusion
+                            SELECT DISTINCT ON (repo_id, head_sha, name)
+                                   repo_id, head_sha, name, status, conclusion
                             FROM check_run
                             WHERE workspace_id = ? AND head_sha = ANY(?)
+                            ORDER BY repo_id, head_sha, name, updated_at DESC, id DESC
                             """);
                     ps.setObject(1, workspaceId);
                     Array arr = con.createArrayOf("text", shas);
@@ -520,10 +525,10 @@ public class PullRequestReadService {
         return hasPending ? "PENDING" : "PASSING";
     }
 
-    private static long computeAgeDays(PrRow pr) {
+    private static long computeAgeDays(PrRow pr, Instant now) {
         Instant end = pr.mergedAt() != null
                 ? pr.mergedAt()
-                : (pr.closedAt() != null ? pr.closedAt() : Instant.now());
+                : (pr.closedAt() != null ? pr.closedAt() : now);
         long days = ChronoUnit.DAYS.between(pr.createdAt(), end);
         return Math.max(0, days);
     }

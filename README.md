@@ -179,4 +179,37 @@ Example `GET /api/workspaces/{id}/pull-requests` response:
   "nextCursor": "MTczNDAxMjAwMDowfC4uLg"
 }
 ```
+
+### 9. Flags, Settings, Dashboard Summary & Standup Digest (M5)
+
+All endpoints are under `/api/workspaces/{id}` and enforce workspace membership (`404` for non-members) and tracked-repo visibility.
+
+| Endpoint | Role Rules | Params / Body | Summary |
+|---|---|---|---|
+| `GET /flags` | `PM`: all flags; `DEVELOPER`: own PR flags only | `repo`, `rule`, `severity`, `includeDismissed`, `cursor`, `limit` | On-read deterministic flags sorted by severity then age |
+| `POST /flags/dismiss` | `PM` only (`403` for `DEVELOPER`) | `{ "rule", "subjectKey" }` | Idempotently dismisses a flag (`404` if subject not in tracked workspace data) |
+| `DELETE /flags/dismiss` | `PM` only (`403` for `DEVELOPER`) | `{ "rule", "subjectKey" }` | Idempotently restores a dismissed flag |
+| `GET /settings` | Any member | — | Returns workspace flag thresholds (defaults if no row) |
+| `PATCH /settings` | `PM` only (`403` for `DEVELOPER`) | `{ staleReviewDays, largePrLines, ... }` | Validates & persists threshold overrides (`400` on invalid range) |
+| `GET /summary` | `PM`: workspace; `DEVELOPER`: own PRs/flags only | `repo`, `from`, `to` | KPIs, turnaround median/average, flag counts, zero-filled daily series, status distribution |
+| `GET /standup` | `PM`: all; `DEVELOPER`: own section only | `repo`, `from`, `to` (default 24h) | Deterministic digest grouped `repo -> person -> shipped / inProgress / blockers` |
+
+Example `GET /api/workspaces/{id}/flags` response:
+```json
+{
+  "items": [
+    {
+      "rule": "STALE_REVIEW",
+      "severity": "HIGH",
+      "repo": { "id": "...", "fullName": "acme/api" },
+      "subject": { "type": "PR", "key": "pr:...", "label": "#142 Refactor JWT parser" },
+      "since": "2026-12-12T12:00:00Z",
+      "detail": "Awaiting first review for 4 days",
+      "pr": { "id": "...", "number": 142 },
+      "dismissed": false
+    }
+  ],
+  "nextCursor": null
+}
+```
 "# RollCall" 

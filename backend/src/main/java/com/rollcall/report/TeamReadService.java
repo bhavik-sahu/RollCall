@@ -10,6 +10,7 @@ import com.rollcall.report.ReadApiQuerySupport.DateRange;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -29,10 +30,12 @@ public class TeamReadService {
 
     private final JdbcTemplate jdbcTemplate;
     private final ReadApiQuerySupport querySupport;
+    private final Clock clock;
 
-    public TeamReadService(JdbcTemplate jdbcTemplate, ReadApiQuerySupport querySupport) {
+    public TeamReadService(JdbcTemplate jdbcTemplate, ReadApiQuerySupport querySupport, Clock clock) {
         this.jdbcTemplate = jdbcTemplate;
         this.querySupport = querySupport;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -225,7 +228,7 @@ public class TeamReadService {
                 rows.stream().map(TeamRow::githubId).toList()
         );
 
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         if (caller.isPm()) {
             List<TeamContributorPm> pmList = new ArrayList<>(rows.size());
             for (TeamRow r : rows) {

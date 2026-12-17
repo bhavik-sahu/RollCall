@@ -11,6 +11,7 @@ import com.rollcall.workspace.WorkspaceMember;
 import com.rollcall.workspace.WorkspaceMemberRepository;
 import com.rollcall.workspace.WorkspaceRole;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
@@ -29,17 +30,20 @@ public class ReadApiQuerySupport {
     private final WorkspaceMemberRepository workspaceMemberRepository;
     private final MemberIdentityRepository memberIdentityRepository;
     private final GitHubRepoRepository repoRepository;
+    private final Clock clock;
 
     public ReadApiQuerySupport(
             CurrentUserService currentUserService,
             WorkspaceMemberRepository workspaceMemberRepository,
             MemberIdentityRepository memberIdentityRepository,
-            GitHubRepoRepository repoRepository
+            GitHubRepoRepository repoRepository,
+            Clock clock
     ) {
         this.currentUserService = currentUserService;
         this.workspaceMemberRepository = workspaceMemberRepository;
         this.memberIdentityRepository = memberIdentityRepository;
         this.repoRepository = repoRepository;
+        this.clock = clock;
     }
 
     public CallerContext resolveCaller(UUID workspaceId) {
@@ -74,8 +78,12 @@ public class ReadApiQuerySupport {
     }
 
     public DateRange resolveDateRange(Instant from, Instant to) {
-        Instant resolvedTo = to != null ? to : Instant.now();
-        Instant resolvedFrom = from != null ? from : resolvedTo.minus(DEFAULT_RANGE);
+        return resolveDateRange(from, to, DEFAULT_RANGE);
+    }
+
+    public DateRange resolveDateRange(Instant from, Instant to, Duration defaultRange) {
+        Instant resolvedTo = to != null ? to : clock.instant();
+        Instant resolvedFrom = from != null ? from : resolvedTo.minus(defaultRange);
         if (!resolvedFrom.isBefore(resolvedTo)) {
             throw new IllegalArgumentException("from must be before to");
         }

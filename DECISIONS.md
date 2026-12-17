@@ -87,3 +87,15 @@
 ## 16. Activity-in-Range Semantic for Pull Requests (M4)
 - **Decision:** A PR is included in `[from, to]` if it was created, updated, merged, closed, or received a review within `[from, to]`, appearing at most once.
 - **Trade-off:** A PR opened last week and merged today still surfaces in the default 7-day window without duplicating rows.
+
+## 17. Evaluate-on-Read Flags vs Stored Flags (M5)
+- **Decision:** Flags are evaluated deterministically on read from `pull_request`, `pr_review`, `check_run`, and `commit` using `workspace_settings` and `flag_dismissal`. Only settings and dismissals are persisted.
+- **Trade-off:** Flags never go stale when thresholds change or new webhooks arrive, and zero background jobs are needed (keeping Neon compute idle).
+
+## 18. Inclusive Threshold Boundaries (M5)
+- **Decision:** All M5 flag thresholds (`stale_review_days`, `large_pr_lines`, `quiet_days`, `changes_requested_stale_days`, `bottleneck_share_percent`, `bottleneck_min_reviews`, and 2x severity escalations) trigger inclusively (`>=` / `<=` at the exact boundary).
+- **Trade-off:** Predictable, easy-to-test boundaries without off-by-one ambiguity.
+
+## 19. DEVELOPER Flag Visibility & Neutral Inactivity Wording (M5)
+- **Decision:** `DEVELOPER` callers only see PR-level flags on their own PRs (never `QUIET_CONTRIBUTOR` or `REVIEW_BOTTLENECK`, and never other contributors' PR flags). `QUIET_CONTRIBUTOR` uses the neutral wording `"No GitHub activity for N days"` and never labels contributors as `"idle"` or `"not working"`.
+- **Trade-off:** Preserves developer autonomy and avoids punitive framing while surfacing actionable PR blockers.
