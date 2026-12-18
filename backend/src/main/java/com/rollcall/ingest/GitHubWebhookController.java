@@ -32,7 +32,7 @@ public class GitHubWebhookController {
         this.properties = properties;
     }
 
-    @PostMapping("/api/github/webhook")
+    @PostMapping({"/api/github/webhook", "/api/github/webhook/"})
     public ResponseEntity<Void> receiveWebhook(HttpServletRequest request) throws IOException {
         int maxBodyBytes = properties.webhookMaxBodyBytes();
         long declaredLength = request.getContentLengthLong();

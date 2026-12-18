@@ -1,8 +1,16 @@
 package com.rollcall.ingest;
 
+import com.rollcall.github.GitHubClient;
+import com.rollcall.github.GitHubDiagnosticsEvaluator;
+import com.rollcall.github.GitHubInstallation;
+import com.rollcall.github.GitHubInstallationRepository;
 import com.rollcall.ingest.BackfillService.BackfillJobResponse;
 import java.sql.Timestamp;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,10 +25,22 @@ public class IngestStatusService {
 
     private final JdbcTemplate jdbcTemplate;
     private final BackfillService backfillService;
+    private final GitHubInstallationRepository installationRepository;
+    private final GitHubClient gitHubClient;
+    private final Clock clock;
 
-    public IngestStatusService(JdbcTemplate jdbcTemplate, BackfillService backfillService) {
+    public IngestStatusService(
+            JdbcTemplate jdbcTemplate,
+            BackfillService backfillService,
+            GitHubInstallationRepository installationRepository,
+            GitHubClient gitHubClient,
+            Clock clock
+    ) {
         this.jdbcTemplate = jdbcTemplate;
         this.backfillService = backfillService;
+        this.installationRepository = installationRepository;
+        this.gitHubClient = gitHubClient;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -80,7 +100,39 @@ public class IngestStatusService {
             // No backfill job yet
         }
 
-        return new IngestStatusResponse(webhookCounts, lastEventReceivedAt, repoCounts, latestJob);
+        List<String> warnings = computeWarnings(workspaceId, lastEventReceivedAt, latestJob);
+
+        return new IngestStatusResponse(webhookCounts, lastEventReceivedAt, repoCounts, latestJob, warnings);
+    }
+
+    private List<String> computeWarnings(
+            UUID workspaceId,
+            Instant lastEventReceivedAt,
+            BackfillJobResponse latestJob
+    ) {
+        List<String> warnings = new ArrayList<>();
+        GitHubInstallation installation = installationRepository.findByWorkspaceId(workspaceId).orElse(null);
+        if (installation != null) {
+            gitHubClient.getInstallationDiagnostics(installation.getInstallationId()).ifPresent(diag -> {
+                if (!GitHubDiagnosticsEvaluator.computeMissingPermissions(diag.permissions()).isEmpty()) {
+                    warnings.add("MISSING_PERMISSIONS");
+                }
+                if (!GitHubDiagnosticsEvaluator.computeMissingEvents(diag.events()).isEmpty()) {
+                    warnings.add("MISSING_EVENTS");
+                }
+            });
+            Instant threshold = clock.instant().minus(Duration.ofMinutes(10));
+            if (lastEventReceivedAt == null && installation.getCreatedAt().isBefore(threshold)) {
+                warnings.add("NO_WEBHOOK_EVENTS_RECEIVED");
+            }
+        }
+        if (latestJob != null && latestJob.counts() != null) {
+            Object repoErrors = latestJob.counts().get("repoErrors");
+            if (repoErrors instanceof Collection<?> col && !col.isEmpty()) {
+                warnings.add("BACKFILL_REPO_ERRORS");
+            }
+        }
+        return warnings;
     }
 
     public record RepoIngestCounts(
@@ -98,7 +150,8 @@ public class IngestStatusService {
             Map<String, Long> webhookEventsByStatus,
             Instant lastEventReceivedAt,
             List<RepoIngestCounts> trackedRepos,
-            BackfillJobResponse latestBackfillJob
+            BackfillJobResponse latestBackfillJob,
+            List<String> warnings
     ) {
     }
 }

@@ -212,4 +212,21 @@ Example `GET /api/workspaces/{id}/flags` response:
   "nextCursor": null
 }
 ```
-"# RollCall" 
+
+### Installation Diagnostics, Backfill Repo Errors, and Ingest Warnings (M5.5)
+
+- `GET /api/workspaces/{id}/github/installation` (PM only): now also returns live GitHub App diagnostics (cached for 60 seconds per installation):
+  - `grantedPermissions`, `requiredPermissions` (`metadata:read`, `pull_requests:read`, `contents:read`, `issues:read`, `checks:read`, `statuses:read`), `missingPermissions`
+  - `subscribedEvents`, `requiredEvents` (`pull_request`, `pull_request_review`, `push`, `check_run`, `issues`), `missingEvents`
+  - `repositorySelection`, `suspendedAt`, `diagnosticsAvailable` (`false` with `null` live diagnostic fields if GitHub is unreachable — never 500).
+- `GET /api/workspaces/{id}/github/backfill` (PM only): `counts` now includes `windowDays`, `windowStart`, `apiCalls`, and `repoErrors` (`[{ "repo": "owner/name", "code": "..." }]`).
+  - Repo-level errors (`REPO_FORBIDDEN`, `REPO_NOT_FOUND`, `REPO_EMPTY`) finish the job as `PARTIAL` instead of silently skipping the repo; installation-level auth failures finish as `FAILED` with `errorCode: "INSTALLATION_UNAVAILABLE"`; a healthy repo with 0 PRs and 0 commits finishes as `COMPLETED`.
+- `GET /api/workspaces/{id}/ingest/status` (PM only): now includes `warnings`:
+
+| Warning Code | Meaning | How to Fix |
+|---|---|---|
+| `MISSING_PERMISSIONS` | One or more required GitHub App permissions are missing or below `read`. | Update the GitHub App permissions in GitHub App settings and accept the new permissions on the installation. |
+| `MISSING_EVENTS` | One or more required webhook events (`pull_request`, `pull_request_review`, `push`, `check_run`, `issues`) are not subscribed. | Enable the missing webhook events in the GitHub App settings. |
+| `NO_WEBHOOK_EVENTS_RECEIVED` | The installation is older than 10 minutes and no webhook deliveries have been received. | Verify the webhook URL (`{APP_BASE_URL}/api/github/webhook`), `GITHUB_APP_WEBHOOK_SECRET`, and active webhook delivery in GitHub App settings. |
+| `BACKFILL_REPO_ERRORS` | The latest backfill job encountered per-repository errors (`REPO_FORBIDDEN`, `REPO_NOT_FOUND`, or `REPO_EMPTY`). | Inspect `latestBackfillJob.counts.repoErrors` and verify repository access or untrack archived/empty/removed repositories. |
+

@@ -3,6 +3,7 @@ package com.rollcall.github;
 import com.rollcall.auth.CurrentUserService;
 import com.rollcall.common.ConflictException;
 import com.rollcall.common.ResourceNotFoundException;
+import com.rollcall.github.GitHubClient.GitHubInstallationDiagnostics;
 import com.rollcall.github.GitHubClient.GitHubInstallationInfo;
 import com.rollcall.github.GitHubDtos.DisconnectResponse;
 import com.rollcall.github.GitHubDtos.InstallUrlResponse;
@@ -179,12 +180,40 @@ public class GitHubInstallationService {
     public InstallationStatusResponse getInstallationStatus(UUID workspaceId) {
         GitHubInstallation installation = installationRepository.findByWorkspaceId(workspaceId)
                 .orElseThrow(() -> new ResourceNotFoundException("GitHub installation not found"));
+        GitHubInstallationDiagnostics diag = gitHubClient
+                .getInstallationDiagnostics(installation.getInstallationId())
+                .orElse(null);
+        if (diag == null) {
+            return new InstallationStatusResponse(
+                    installation.getStatus(),
+                    installation.getAccountLogin(),
+                    installation.getAccountType(),
+                    installation.getRepositorySelection(),
+                    installation.getLastError(),
+                    null,
+                    GitHubDiagnosticsEvaluator.REQUIRED_PERMISSIONS,
+                    null,
+                    null,
+                    GitHubDiagnosticsEvaluator.REQUIRED_EVENTS,
+                    null,
+                    null,
+                    false
+            );
+        }
         return new InstallationStatusResponse(
                 installation.getStatus(),
                 installation.getAccountLogin(),
                 installation.getAccountType(),
-                installation.getRepositorySelection(),
-                installation.getLastError()
+                diag.repositorySelection(),
+                installation.getLastError(),
+                diag.permissions(),
+                GitHubDiagnosticsEvaluator.REQUIRED_PERMISSIONS,
+                GitHubDiagnosticsEvaluator.computeMissingPermissions(diag.permissions()),
+                diag.events(),
+                GitHubDiagnosticsEvaluator.REQUIRED_EVENTS,
+                GitHubDiagnosticsEvaluator.computeMissingEvents(diag.events()),
+                diag.suspendedAt(),
+                true
         );
     }
 

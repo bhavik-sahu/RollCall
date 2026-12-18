@@ -15,10 +15,14 @@ import com.rollcall.github.GitHubInstallationRepository;
 import com.rollcall.github.GitHubInstallationUnavailableException;
 import com.rollcall.github.GitHubRateLimitException;
 import com.rollcall.github.GitHubRepo;
+import com.rollcall.github.GitHubRepoAccessException;
 import com.rollcall.github.GitHubRepoRepository;
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.OptionalInt;
@@ -47,6 +51,7 @@ public class BackfillService {
     private final GitHubRepoRepository repoRepository;
     private final GitHubClient gitHubClient;
     private final ObjectProvider<BackfillService> selfProvider;
+    private final Clock clock;
 
     public BackfillService(
             JdbcTemplate jdbcTemplate,
@@ -57,7 +62,8 @@ public class BackfillService {
             GitHubInstallationRepository installationRepository,
             GitHubRepoRepository repoRepository,
             GitHubClient gitHubClient,
-            ObjectProvider<BackfillService> selfProvider
+            ObjectProvider<BackfillService> selfProvider,
+            Clock clock
     ) {
         this.jdbcTemplate = jdbcTemplate;
         this.objectMapper = objectMapper;
@@ -68,6 +74,7 @@ public class BackfillService {
         this.repoRepository = repoRepository;
         this.gitHubClient = gitHubClient;
         this.selfProvider = selfProvider;
+        this.clock = clock;
     }
 
     @PreAuthorize("@workspaceAccess.hasRole(#workspaceId, 'PM')")
@@ -125,11 +132,13 @@ public class BackfillService {
     }
 
     public void executeBackfillJob(UUID jobId, UUID workspaceId) {
+        int windowDays = properties.backfillDays();
+        Instant cutoff = clock.instant().minus(Duration.ofDays(windowDays));
+        gitHubClient.beginApiCallCount();
         try {
             GitHubInstallation installation = installationRepository.findByWorkspaceId(workspaceId)
                     .orElseThrow(() -> new ResourceNotFoundException("GitHub installation not found"));
             List<GitHubRepo> trackedRepos = repoRepository.findAllByWorkspaceIdAndTrackedTrueOrderByFullNameAsc(workspaceId);
-            Instant cutoff = Instant.now().minus(Duration.ofDays(properties.backfillDays()));
 
             SyncResult result = syncTrackedRepos(
                     workspaceId,
@@ -139,15 +148,31 @@ public class BackfillService {
                     properties.backfillMaxPrsPerRepo()
             );
 
-            String finalStatus = result.rateLimitStopped() ? "PARTIAL" : "COMPLETED";
-            finishJob(jobId, finalStatus, result.toCountsMap(), null);
+            int apiCalls = gitHubClient.currentApiCallCount();
+            String finalStatus = (result.rateLimitStopped() || !result.repoErrors().isEmpty())
+                    ? "PARTIAL"
+                    : "COMPLETED";
+            finishJob(jobId, finalStatus, result.toCountsMap(windowDays, cutoff, apiCalls), null);
         } catch (GitHubRateLimitException ex) {
-            finishJob(jobId, "PARTIAL", Map.of("rateLimitStopped", true), GitHubRateLimitException.CODE);
+            int apiCalls = gitHubClient.currentApiCallCount();
+            Map<String, Object> counts = new LinkedHashMap<>();
+            counts.put("rateLimitStopped", true);
+            counts.put("windowDays", windowDays);
+            counts.put("windowStart", cutoff.toString());
+            counts.put("apiCalls", apiCalls);
+            finishJob(jobId, "PARTIAL", counts, GitHubRateLimitException.CODE);
         } catch (GitHubInstallationUnavailableException ex) {
-            finishJob(jobId, "FAILED", Map.of(), GitHubInstallationUnavailableException.CODE);
+            int apiCalls = gitHubClient.currentApiCallCount();
+            Map<String, Object> counts = new LinkedHashMap<>();
+            counts.put("windowDays", windowDays);
+            counts.put("windowStart", cutoff.toString());
+            counts.put("apiCalls", apiCalls);
+            finishJob(jobId, "FAILED", counts, GitHubInstallationUnavailableException.CODE);
         } catch (Exception ex) {
             log.warn("Backfill job failed: {}", ex.getClass().getSimpleName());
             finishJob(jobId, "FAILED", Map.of(), ex.getClass().getSimpleName());
+        } finally {
+            gitHubClient.endApiCallCount();
         }
     }
 
@@ -165,6 +190,7 @@ public class BackfillService {
         int checkRuns = 0;
         int reposProcessed = 0;
         boolean rateLimitStopped = false;
+        List<RepoError> repoErrors = new ArrayList<>();
 
         for (GitHubRepo repo : trackedRepos) {
             if (isRateLimitLow(installationId)) {
@@ -172,128 +198,132 @@ public class BackfillService {
                 break;
             }
 
-            List<GitHubPullRequestInfo> repoPrs = gitHubClient.listPullRequests(
-                    installationId,
-                    repo.getFullName(),
-                    cutoff,
-                    maxPrsPerRepo
-            );
+            try {
+                List<GitHubPullRequestInfo> repoPrs = gitHubClient.listPullRequests(
+                        installationId,
+                        repo.getFullName(),
+                        cutoff,
+                        maxPrsPerRepo
+                );
 
-            for (GitHubPullRequestInfo summary : repoPrs) {
+                for (GitHubPullRequestInfo summary : repoPrs) {
+                    if (isRateLimitLow(installationId)) {
+                        rateLimitStopped = true;
+                        break;
+                    }
+                    if (summary.author() != null && filters.isBotAuthor(summary.author().type(), summary.author().login())) {
+                        continue;
+                    }
+
+                    GitHubPullRequestInfo detailed = gitHubClient.getPullRequest(
+                            installationId,
+                            repo.getFullName(),
+                            summary.number()
+                    );
+                    UUID prId = upsertService.upsertPullRequest(workspaceId, repo.getId(), detailed);
+                    prs++;
+
+                    List<GitHubReviewInfo> prReviews = gitHubClient.listPullRequestReviews(
+                            installationId,
+                            repo.getFullName(),
+                            summary.number()
+                    );
+                    for (GitHubReviewInfo rev : prReviews) {
+                        if (rev.reviewer() != null && filters.isBotAuthor(rev.reviewer().type(), rev.reviewer().login())) {
+                            continue;
+                        }
+                        upsertService.upsertPrReview(workspaceId, prId, rev);
+                        reviews++;
+                    }
+
+                    if ("open".equalsIgnoreCase(detailed.state()) && detailed.headSha() != null && !detailed.headSha().isBlank()) {
+                        if (isRateLimitLow(installationId)) {
+                            rateLimitStopped = true;
+                            break;
+                        }
+                        List<GitHubCheckRunInfo> runs = gitHubClient.listCheckRunsForRef(
+                                installationId,
+                                repo.getFullName(),
+                                detailed.headSha()
+                        );
+                        for (GitHubCheckRunInfo cr : runs) {
+                            upsertService.upsertCheckRun(workspaceId, repo.getId(), cr);
+                            checkRuns++;
+                        }
+                    }
+                }
+
+                if (rateLimitStopped) {
+                    break;
+                }
+
+                List<GitHubCommitInfo> repoCommits = gitHubClient.listCommits(
+                        installationId,
+                        repo.getFullName(),
+                        cutoff,
+                        maxPrsPerRepo
+                );
+                int detailCalls = 0;
+                for (GitHubCommitInfo c : repoCommits) {
+                    if (filters.isMergeCommit(c.parentCount())) {
+                        continue;
+                    }
+                    if (c.author() != null && filters.isBotAuthor(c.author().type(), c.author().login())) {
+                        continue;
+                    }
+                    if (detailCalls < properties.backfillMaxCommitDetailCallsPerRepo()) {
+                        if (isRateLimitLow(installationId)) {
+                            rateLimitStopped = true;
+                            break;
+                        }
+                        List<String> filePaths = gitHubClient.getCommitFilePaths(
+                                installationId,
+                                repo.getFullName(),
+                                c.sha()
+                        );
+                        detailCalls++;
+                        if (filters.isOnlyIgnoredFiles(filePaths)) {
+                            continue;
+                        }
+                    }
+                    UUID linkedPrId = upsertService.findPullRequestIdByHeadSha(workspaceId, repo.getId(), c.sha()).orElse(null);
+                    upsertService.upsertCommit(workspaceId, repo.getId(), c, linkedPrId, repo.getDefaultBranch());
+                    commits++;
+                }
+
+                if (rateLimitStopped) {
+                    break;
+                }
+
                 if (isRateLimitLow(installationId)) {
                     rateLimitStopped = true;
                     break;
                 }
-                if (summary.author() != null && filters.isBotAuthor(summary.author().type(), summary.author().login())) {
-                    continue;
-                }
 
-                GitHubPullRequestInfo detailed = gitHubClient.getPullRequest(
+                List<GitHubIssueInfo> repoIssues = gitHubClient.listIssues(
                         installationId,
                         repo.getFullName(),
-                        summary.number()
+                        cutoff,
+                        maxPrsPerRepo
                 );
-                UUID prId = upsertService.upsertPullRequest(workspaceId, repo.getId(), detailed);
-                prs++;
-
-                List<GitHubReviewInfo> prReviews = gitHubClient.listPullRequestReviews(
-                        installationId,
-                        repo.getFullName(),
-                        summary.number()
-                );
-                for (GitHubReviewInfo rev : prReviews) {
-                    if (rev.reviewer() != null && filters.isBotAuthor(rev.reviewer().type(), rev.reviewer().login())) {
+                for (GitHubIssueInfo issue : repoIssues) {
+                    if (issue.isPullRequest()) {
                         continue;
                     }
-                    upsertService.upsertPrReview(workspaceId, prId, rev);
-                    reviews++;
-                }
-
-                if ("open".equalsIgnoreCase(detailed.state()) && detailed.headSha() != null && !detailed.headSha().isBlank()) {
-                    if (isRateLimitLow(installationId)) {
-                        rateLimitStopped = true;
-                        break;
-                    }
-                    List<GitHubCheckRunInfo> runs = gitHubClient.listCheckRunsForRef(
-                            installationId,
-                            repo.getFullName(),
-                            detailed.headSha()
-                    );
-                    for (GitHubCheckRunInfo cr : runs) {
-                        upsertService.upsertCheckRun(workspaceId, repo.getId(), cr);
-                        checkRuns++;
-                    }
-                }
-            }
-
-            if (rateLimitStopped) {
-                break;
-            }
-
-            List<GitHubCommitInfo> repoCommits = gitHubClient.listCommits(
-                    installationId,
-                    repo.getFullName(),
-                    cutoff,
-                    maxPrsPerRepo
-            );
-            int detailCalls = 0;
-            for (GitHubCommitInfo c : repoCommits) {
-                if (filters.isMergeCommit(c.parentCount())) {
-                    continue;
-                }
-                if (c.author() != null && filters.isBotAuthor(c.author().type(), c.author().login())) {
-                    continue;
-                }
-                if (detailCalls < properties.backfillMaxCommitDetailCallsPerRepo()) {
-                    if (isRateLimitLow(installationId)) {
-                        rateLimitStopped = true;
-                        break;
-                    }
-                    List<String> filePaths = gitHubClient.getCommitFilePaths(
-                            installationId,
-                            repo.getFullName(),
-                            c.sha()
-                    );
-                    detailCalls++;
-                    if (filters.isOnlyIgnoredFiles(filePaths)) {
+                    if (issue.author() != null && filters.isBotAuthor(issue.author().type(), issue.author().login())) {
                         continue;
                     }
+                    upsertService.upsertIssue(workspaceId, repo.getId(), issue);
+                    issues++;
                 }
-                UUID linkedPrId = upsertService.findPullRequestIdByHeadSha(workspaceId, repo.getId(), c.sha()).orElse(null);
-                upsertService.upsertCommit(workspaceId, repo.getId(), c, linkedPrId, repo.getDefaultBranch());
-                commits++;
-            }
 
-            if (rateLimitStopped) {
-                break;
+                reposProcessed++;
+            } catch (GitHubRepoAccessException ex) {
+                repoErrors.add(new RepoError(repo.getFullName(), ex.getCode()));
             }
-
-            if (isRateLimitLow(installationId)) {
-                rateLimitStopped = true;
-                break;
-            }
-
-            List<GitHubIssueInfo> repoIssues = gitHubClient.listIssues(
-                    installationId,
-                    repo.getFullName(),
-                    cutoff,
-                    maxPrsPerRepo
-            );
-            for (GitHubIssueInfo issue : repoIssues) {
-                if (issue.isPullRequest()) {
-                    continue;
-                }
-                if (issue.author() != null && filters.isBotAuthor(issue.author().type(), issue.author().login())) {
-                    continue;
-                }
-                upsertService.upsertIssue(workspaceId, repo.getId(), issue);
-                issues++;
-            }
-
-            reposProcessed++;
         }
 
-        return new SyncResult(prs, reviews, commits, issues, checkRuns, reposProcessed, rateLimitStopped);
+        return new SyncResult(prs, reviews, commits, issues, checkRuns, reposProcessed, rateLimitStopped, repoErrors);
     }
 
     private boolean isRateLimitLow(long installationId) {
@@ -303,7 +333,7 @@ public class BackfillService {
 
     private BackfillJobResponse insertRunningJobOrThrow(UUID workspaceId) {
         UUID id = UUID.randomUUID();
-        Instant now = Instant.now();
+        Instant now = clock.instant();
         try {
             jdbcTemplate.update("""
                     INSERT INTO backfill_job (id, workspace_id, status, started_at, counts)
@@ -330,7 +360,7 @@ public class BackfillService {
                 WHERE id = ?
                 """,
                 status,
-                Timestamp.from(Instant.now()),
+                Timestamp.from(clock.instant()),
                 countsJson,
                 errorCode,
                 jobId
@@ -360,6 +390,9 @@ public class BackfillService {
     ) {
     }
 
+    public record RepoError(String repo, String code) {
+    }
+
     public record SyncResult(
             int prs,
             int reviews,
@@ -367,18 +400,25 @@ public class BackfillService {
             int issues,
             int checkRuns,
             int reposProcessed,
-            boolean rateLimitStopped
+            boolean rateLimitStopped,
+            List<RepoError> repoErrors
     ) {
-        Map<String, Object> toCountsMap() {
-            return Map.of(
-                    "prs", prs,
-                    "reviews", reviews,
-                    "commits", commits,
-                    "issues", issues,
-                    "checkRuns", checkRuns,
-                    "reposProcessed", reposProcessed,
-                    "rateLimitStopped", rateLimitStopped
-            );
+        Map<String, Object> toCountsMap(int windowDays, Instant windowStart, int apiCalls) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            map.put("prs", prs);
+            map.put("reviews", reviews);
+            map.put("commits", commits);
+            map.put("issues", issues);
+            map.put("checkRuns", checkRuns);
+            map.put("reposProcessed", reposProcessed);
+            map.put("rateLimitStopped", rateLimitStopped);
+            map.put("windowDays", windowDays);
+            map.put("windowStart", windowStart.toString());
+            map.put("apiCalls", apiCalls);
+            map.put("repoErrors", repoErrors.stream()
+                    .map(e -> Map.of("repo", e.repo(), "code", e.code()))
+                    .toList());
+            return map;
         }
     }
 }
