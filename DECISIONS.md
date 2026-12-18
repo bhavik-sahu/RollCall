@@ -99,3 +99,18 @@
 ## 19. DEVELOPER Flag Visibility & Neutral Inactivity Wording (M5)
 - **Decision:** `DEVELOPER` callers only see PR-level flags on their own PRs (never `QUIET_CONTRIBUTOR` or `REVIEW_BOTTLENECK`, and never other contributors' PR flags). `QUIET_CONTRIBUTOR` uses the neutral wording `"No GitHub activity for N days"` and never labels contributors as `"idle"` or `"not working"`.
 - **Trade-off:** Preserves developer autonomy and avoids punitive framing while surfacing actionable PR blockers.
+
+## M5.5 Decisions
+
+### 1. Explicit Webhook Security Matcher with Trailing Slash
+- **Decision:** `SecurityConfig` matches `/api/github/webhook` and `/api/github/webhook/` using `OrRequestMatcher` with `AntPathRequestMatcher`, and `GitHubWebhookController` maps both paths. Spring Security's `StrictHttpFirewall` remains enabled (rejecting `//api/github/webhook` with 400 before filter chains without issuing a CSRF cookie).
+- **Why:** In Spring Boot 3.4, `requestMatchers("/api/github/webhook")` did not match `/api/github/webhook/`, causing trailing-slash webhook deliveries in production to fall through to the default CSRF-protected chain (403 + `Set-Cookie: XSRF-TOKEN`).
+
+### 2. Live Installation Diagnostics with 60s In-Memory Cache & Graceful Fallback
+- **Decision:** `GET /api/workspaces/{id}/github/installation` fetches `permissions`, `events`, `repository_selection`, and `suspended_at` from `GET /app/installations/{id}` using the App JWT, cached in memory for 60 seconds per installation. If GitHub fails, `diagnosticsAvailable` is `false` with `null` diagnostic fields (never 500, never leaking raw GitHub response bodies).
+- **Trade-off:** Avoids hitting GitHub on every page load while surfacing actionable setup warnings (`MISSING_PERMISSIONS`, `MISSING_EVENTS`, `NO_WEBHOOK_EVENTS_RECEIVED`, `BACKFILL_REPO_ERRORS`) on `/ingest/status`.
+
+### 3. Repo-Level Backfill Errors vs. Installation Failures
+- **Decision:** Repo-scoped `403` (without rate-limit headers), `404`, and `409` (empty repo) are recorded in `counts.repoErrors` (`REPO_FORBIDDEN`, `REPO_NOT_FOUND`, `REPO_EMPTY`) and mark the job `PARTIAL`, whereas installation-level `401` (after retry) marks the job `FAILED` (`INSTALLATION_UNAVAILABLE`). `counts` also records `windowDays`, `windowStart`, and `apiCalls`.
+- **Why:** Prevents silent repo skipping while allowing healthy repositories in the same workspace to complete backfill.
+

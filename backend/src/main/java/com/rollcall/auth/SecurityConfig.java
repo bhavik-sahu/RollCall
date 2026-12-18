@@ -49,7 +49,7 @@ public class SecurityConfig {
     @Order(1)
     public SecurityFilterChain webhookSecurityFilterChain(HttpSecurity http) throws Exception {
         http
-                .securityMatcher("/api/github/webhook")
+                .securityMatcher("/api/github/webhook", "/api/github/webhook/")
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS));

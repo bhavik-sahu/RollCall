@@ -7,8 +7,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -30,6 +32,7 @@ public class RestClientGitHubClient implements GitHubClient {
     private static final int PER_PAGE = 100;
     private static final int MAX_PAGES = 20;
     private static final Duration REFRESH_BUFFER = Duration.ofMinutes(5);
+    private static final Duration DIAGNOSTICS_CACHE_TTL = Duration.ofSeconds(60);
     private static final String GITHUB_ACCEPT = "application/vnd.github+json";
 
     private final RestClient apiClient;
@@ -38,9 +41,10 @@ public class RestClientGitHubClient implements GitHubClient {
     private final GitHubAppJwtProvider jwtProvider;
     private final Clock clock;
     private final ConcurrentHashMap<Long, CachedToken> tokenCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, CachedDiagnostics> diagnosticsCache = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<Long, Integer> lastRateLimitRemaining = new ConcurrentHashMap<>();
+    private final ThreadLocal<AtomicInteger> apiCallCounter = new ThreadLocal<>();
 
-    @Autowired
     public RestClientGitHubClient(
             RestClient.Builder restClientBuilder,
             GitHubProperties properties,
@@ -49,6 +53,7 @@ public class RestClientGitHubClient implements GitHubClient {
         this(restClientBuilder, properties, jwtProvider, Clock.systemUTC());
     }
 
+    @Autowired
     RestClientGitHubClient(
             RestClient.Builder restClientBuilder,
             GitHubProperties properties,
@@ -78,6 +83,7 @@ public class RestClientGitHubClient implements GitHubClient {
     public GitHubInstallationInfo getInstallation(long installationId) {
         String appJwt = jwtProvider.createAppJwt();
         try {
+            recordApiCall();
             ResponseEntity<InstallationPayload> response = apiClient.get()
                     .uri("/app/installations/{id}", installationId)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + appJwt)
@@ -95,11 +101,64 @@ public class RestClientGitHubClient implements GitHubClient {
     }
 
     @Override
+    public Optional<GitHubInstallationDiagnostics> getInstallationDiagnostics(long installationId) {
+        Instant now = clock.instant();
+        CachedDiagnostics cached = diagnosticsCache.get(installationId);
+        if (cached != null && cached.expiresAt().isAfter(now)) {
+            return Optional.of(cached.diagnostics());
+        }
+        String appJwt = jwtProvider.createAppJwt();
+        try {
+            recordApiCall();
+            ResponseEntity<InstallationPayload> response = apiClient.get()
+                    .uri("/app/installations/{id}", installationId)
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + appJwt)
+                    .retrieve()
+                    .toEntity(InstallationPayload.class);
+            recordRateLimit(installationId, response.getHeaders());
+            InstallationPayload body = response.getBody();
+            if (body == null) {
+                return Optional.empty();
+            }
+            GitHubInstallationDiagnostics diagnostics = body.toDiagnostics();
+            diagnosticsCache.put(installationId, new CachedDiagnostics(diagnostics, now.plus(DIAGNOSTICS_CACHE_TTL)));
+            return Optional.of(diagnostics);
+        } catch (Exception ex) {
+            log.warn("Failed to fetch GitHub installation diagnostics: {}", ex.getClass().getSimpleName());
+            return Optional.empty();
+        }
+    }
+
+    @Override
+    public void beginApiCallCount() {
+        apiCallCounter.set(new AtomicInteger(0));
+    }
+
+    @Override
+    public int currentApiCallCount() {
+        AtomicInteger counter = apiCallCounter.get();
+        return counter != null ? counter.get() : 0;
+    }
+
+    @Override
+    public void endApiCallCount() {
+        apiCallCounter.remove();
+    }
+
+    private void recordApiCall() {
+        AtomicInteger counter = apiCallCounter.get();
+        if (counter != null) {
+            counter.incrementAndGet();
+        }
+    }
+
+    @Override
     public List<GitHubRepoInfo> listInstallationRepositories(long installationId) {
         return executeWithInstallationToken(installationId, token -> {
             List<GitHubRepoInfo> result = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES; page++) {
                 final int currentPage = page;
+                recordApiCall();
                 ResponseEntity<InstallationReposPage> response = apiClient.get()
                         .uri(uriBuilder -> uriBuilder
                                 .path("/installation/repositories")
@@ -190,10 +249,11 @@ public class RestClientGitHubClient implements GitHubClient {
             int maxPrs
     ) {
         String[] ownerRepo = splitFullName(fullName);
-        return executeWithInstallationToken(installationId, token -> {
+        return executeRepoWithInstallationToken(installationId, fullName, token -> {
             List<GitHubPullRequestInfo> result = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES && result.size() < maxPrs; page++) {
                 final int currentPage = page;
+                recordApiCall();
                 ResponseEntity<List<PullRequestPayload>> response = apiClient.get()
                         .uri(uriBuilder -> uriBuilder
                                 .path("/repos/{owner}/{repo}/pulls")
@@ -235,7 +295,8 @@ public class RestClientGitHubClient implements GitHubClient {
     @Override
     public GitHubPullRequestInfo getPullRequest(long installationId, String fullName, int number) {
         String[] ownerRepo = splitFullName(fullName);
-        return executeWithInstallationToken(installationId, token -> {
+        return executeRepoWithInstallationToken(installationId, fullName, token -> {
+            recordApiCall();
             ResponseEntity<PullRequestPayload> response = apiClient.get()
                     .uri("/repos/{owner}/{repo}/pulls/{number}", ownerRepo[0], ownerRepo[1], number)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -253,10 +314,11 @@ public class RestClientGitHubClient implements GitHubClient {
     @Override
     public List<GitHubReviewInfo> listPullRequestReviews(long installationId, String fullName, int number) {
         String[] ownerRepo = splitFullName(fullName);
-        return executeWithInstallationToken(installationId, token -> {
+        return executeRepoWithInstallationToken(installationId, fullName, token -> {
             List<GitHubReviewInfo> result = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES; page++) {
                 final int currentPage = page;
+                recordApiCall();
                 ResponseEntity<List<ReviewPayload>> response = apiClient.get()
                         .uri(uriBuilder -> uriBuilder
                                 .path("/repos/{owner}/{repo}/pulls/{number}/reviews")
@@ -290,10 +352,11 @@ public class RestClientGitHubClient implements GitHubClient {
             int maxCommits
     ) {
         String[] ownerRepo = splitFullName(fullName);
-        return executeWithInstallationToken(installationId, token -> {
+        return executeRepoWithInstallationToken(installationId, fullName, token -> {
             List<GitHubCommitInfo> result = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES && result.size() < maxCommits; page++) {
                 final int currentPage = page;
+                recordApiCall();
                 ResponseEntity<List<CommitListPayload>> response = apiClient.get()
                         .uri(uriBuilder -> {
                             var builder = uriBuilder
@@ -330,7 +393,8 @@ public class RestClientGitHubClient implements GitHubClient {
     @Override
     public List<String> getCommitFilePaths(long installationId, String fullName, String sha) {
         String[] ownerRepo = splitFullName(fullName);
-        return executeWithInstallationToken(installationId, token -> {
+        return executeRepoWithInstallationToken(installationId, fullName, token -> {
+            recordApiCall();
             ResponseEntity<CommitListPayload> response = apiClient.get()
                     .uri("/repos/{owner}/{repo}/commits/{sha}", ownerRepo[0], ownerRepo[1], sha)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
@@ -356,10 +420,11 @@ public class RestClientGitHubClient implements GitHubClient {
             int maxIssues
     ) {
         String[] ownerRepo = splitFullName(fullName);
-        return executeWithInstallationToken(installationId, token -> {
+        return executeRepoWithInstallationToken(installationId, fullName, token -> {
             List<GitHubIssueInfo> result = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES && result.size() < maxIssues; page++) {
                 final int currentPage = page;
+                recordApiCall();
                 ResponseEntity<List<IssuePayload>> response = apiClient.get()
                         .uri(uriBuilder -> {
                             var builder = uriBuilder
@@ -397,10 +462,11 @@ public class RestClientGitHubClient implements GitHubClient {
     @Override
     public List<GitHubCheckRunInfo> listCheckRunsForRef(long installationId, String fullName, String sha) {
         String[] ownerRepo = splitFullName(fullName);
-        return executeWithInstallationToken(installationId, token -> {
+        return executeRepoWithInstallationToken(installationId, fullName, token -> {
             List<GitHubCheckRunInfo> result = new ArrayList<>();
             for (int page = 1; page <= MAX_PAGES; page++) {
                 final int currentPage = page;
+                recordApiCall();
                 ResponseEntity<CheckRunsPage> response = apiClient.get()
                         .uri(uriBuilder -> uriBuilder
                                 .path("/repos/{owner}/{repo}/commits/{ref}/check-runs")
@@ -449,6 +515,21 @@ public class RestClientGitHubClient implements GitHubClient {
         }
     }
 
+    private <T> T executeRepoWithInstallationToken(long installationId, String fullName, Function<String, T> action) {
+        try {
+            return action.apply(getInstallationToken(installationId));
+        } catch (HttpClientErrorException.Unauthorized ex) {
+            tokenCache.remove(installationId);
+            try {
+                return action.apply(getInstallationToken(installationId));
+            } catch (HttpClientErrorException retryEx) {
+                throw mapRepoHttpError(fullName, retryEx);
+            }
+        } catch (HttpClientErrorException ex) {
+            throw mapRepoHttpError(fullName, ex);
+        }
+    }
+
     String getInstallationToken(long installationId) {
         Instant now = clock.instant();
         CachedToken cached = tokenCache.get(installationId);
@@ -468,6 +549,7 @@ public class RestClientGitHubClient implements GitHubClient {
     private CachedToken requestInstallationToken(long installationId) {
         String appJwt = jwtProvider.createAppJwt();
         try {
+            recordApiCall();
             ResponseEntity<InstallationTokenPayload> response = apiClient.post()
                     .uri("/app/installations/{id}/access_tokens", installationId)
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + appJwt)
@@ -503,6 +585,32 @@ public class RestClientGitHubClient implements GitHubClient {
         }
         if (code == 401 || code == 404) {
             return new GitHubInstallationUnavailableException("GitHub installation unavailable (HTTP " + code + ")");
+        }
+        return new IllegalStateException("GitHub API error (HTTP " + code + ")");
+    }
+
+    private static RuntimeException mapRepoHttpError(String fullName, HttpClientErrorException ex) {
+        HttpStatusCode status = ex.getStatusCode();
+        int code = status.value();
+        HttpHeaders headers = ex.getResponseHeaders();
+
+        if (code == 429) {
+            return new GitHubRateLimitException("GitHub rate limit exceeded (HTTP 429)");
+        }
+        if (code == 403) {
+            if (isRateLimited403(headers)) {
+                return new GitHubRateLimitException("GitHub rate limit exceeded (HTTP 403)");
+            }
+            return new GitHubRepoAccessException(fullName, GitHubRepoAccessException.REPO_FORBIDDEN);
+        }
+        if (code == 404) {
+            return new GitHubRepoAccessException(fullName, GitHubRepoAccessException.REPO_NOT_FOUND);
+        }
+        if (code == 409) {
+            return new GitHubRepoAccessException(fullName, GitHubRepoAccessException.REPO_EMPTY);
+        }
+        if (code == 401) {
+            return new GitHubInstallationUnavailableException("GitHub installation unavailable (HTTP 401)");
         }
         return new IllegalStateException("GitHub API error (HTTP " + code + ")");
     }
@@ -559,6 +667,9 @@ public class RestClientGitHubClient implements GitHubClient {
     private record CachedToken(String token, Instant expiresAt) {
     }
 
+    private record CachedDiagnostics(GitHubInstallationDiagnostics diagnostics, Instant expiresAt) {
+    }
+
     private record InstallationTokenPayload(
             String token,
             @JsonProperty("expires_at") String expiresAt
@@ -573,7 +684,10 @@ public class RestClientGitHubClient implements GitHubClient {
     private record InstallationPayload(
             long id,
             AccountPayload account,
-            @JsonProperty("repository_selection") String repositorySelection
+            @JsonProperty("repository_selection") String repositorySelection,
+            @JsonProperty("permissions") Map<String, String> permissions,
+            @JsonProperty("events") List<String> events,
+            @JsonProperty("suspended_at") String suspendedAt
     ) {
         GitHubInstallationInfo toDomain() {
             return new GitHubInstallationInfo(
@@ -582,6 +696,16 @@ public class RestClientGitHubClient implements GitHubClient {
                     account.id(),
                     account.type(),
                     repositorySelection != null ? repositorySelection : "selected"
+            );
+        }
+
+        GitHubInstallationDiagnostics toDiagnostics() {
+            return new GitHubInstallationDiagnostics(
+                    id,
+                    repositorySelection != null ? repositorySelection : "selected",
+                    permissions != null ? Map.copyOf(permissions) : Map.of(),
+                    events != null ? List.copyOf(events) : List.of(),
+                    parseInstant(suspendedAt)
             );
         }
     }

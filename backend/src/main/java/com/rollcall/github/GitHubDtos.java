@@ -2,7 +2,9 @@ package com.rollcall.github;
 
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 public final class GitHubDtos {
 
@@ -17,7 +19,15 @@ public final class GitHubDtos {
             String accountLogin,
             String accountType,
             String repositorySelection,
-            String lastError
+            String lastError,
+            Map<String, String> grantedPermissions,
+            Map<String, String> requiredPermissions,
+            List<String> missingPermissions,
+            List<String> subscribedEvents,
+            List<String> requiredEvents,
+            List<String> missingEvents,
+            Instant suspendedAt,
+            boolean diagnosticsAvailable
     ) {
     }
 

@@ -2,11 +2,25 @@ package com.rollcall.github;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import java.util.OptionalInt;
 
 public interface GitHubClient {
 
     GitHubInstallationInfo getInstallation(long installationId);
+
+    Optional<GitHubInstallationDiagnostics> getInstallationDiagnostics(long installationId);
+
+    default void beginApiCallCount() {
+    }
+
+    default int currentApiCallCount() {
+        return 0;
+    }
+
+    default void endApiCallCount() {
+    }
 
     List<GitHubRepoInfo> listInstallationRepositories(long installationId);
 
@@ -51,6 +65,15 @@ public interface GitHubClient {
             long accountId,
             String accountType,
             String repositorySelection
+    ) {
+    }
+
+    record GitHubInstallationDiagnostics(
+            long installationId,
+            String repositorySelection,
+            Map<String, String> permissions,
+            List<String> events,
+            Instant suspendedAt
     ) {
     }
 
