@@ -1007,7 +1007,7 @@ function buildRcDropdown({ id, selected, items, onchange = "", extraCls = "", al
   return `
     <div class="rc-dropdown ${extraCls}" id="${escapeAttr(id)}" data-selected="${escapeAttr(selectedItem.value)}"${title ? ` title="${escapeAttr(title)}"` : ""}>
       <button class="rc-dropdown-trigger${monoTrigger ? ' mono-trigger' : ''}"
-              data-rc-action="dropdown-toggle" data-rc-id="${escapeAttr(id" type="button" aria-haspopup="listbox" aria-expanded="false">
+              data-rc-action="dropdown-toggle" data-rc-id="${escapeAttr(id)}" type="button" aria-haspopup="listbox" aria-expanded="false">
         <span class="rc-dropdown-label">${selectedItem.label}</span>
         <svg class="rc-dropdown-chevron" viewBox="0 0 24 24">
           <polyline points="6 9 12 15 18 9"/>
@@ -1213,24 +1213,6 @@ function initScopeSwitcher() {
       handleRoute();
     }
   });
-}
-
-function handleGlobalSearch(query) {
-  const q = query.trim().toLowerCase();
-  if (!q) return;
-
-  const hash = window.location.hash || "#/dashboard";
-  if (hash.startsWith("#/prs")) {
-    STATE.prFilters.search = q;
-    renderPullRequestsScreen(document.getElementById("app-view"));
-  } else if (hash.startsWith("#/dashboard")) {
-    // Quick filter activity feed
-    const feed = document.querySelectorAll(".feed-item");
-    feed.forEach(item => {
-      const text = item.textContent.toLowerCase();
-      item.style.display = text.includes(q) ? "flex" : "none";
-    });
-  }
 }
 
 function handleRoute() {
