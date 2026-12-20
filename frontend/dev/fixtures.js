@@ -465,7 +465,8 @@ export function createInitialStore() {
     },
     invitesByWs: {
       [wsMainId]: [
-        { id: "inv-1", workspaceId: wsMainId, role: "DEVELOPER", githubLogin: "new-dev", expiresAt: isoAgo(-168), createdAt: isoAgo(2) }
+        { id: "inv-1", workspaceId: wsMainId, role: "DEVELOPER", githubLogin: "new-dev", label: "Frontend Contractor", expiresAt: isoAgo(-168), createdAt: isoAgo(2), createdBy: "Aarav Mehta" },
+        { id: "inv-2", workspaceId: wsMainId, role: "DEVELOPER", githubLogin: null, label: "Sprint Guest", expiresAt: isoAgo(-72), createdAt: isoAgo(24), createdBy: "Aarav Mehta" }
       ],
       [wsEmptyId]: []
     }

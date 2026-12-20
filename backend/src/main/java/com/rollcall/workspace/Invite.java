@@ -26,6 +26,9 @@ public class Invite {
     @Column(name = "github_login")
     private String githubLogin;
 
+    @Column(name = "label")
+    private String label;
+
     @Column(name = "token_hash", nullable = false, unique = true)
     private String tokenHash;
 
@@ -60,10 +63,25 @@ public class Invite {
             Instant expiresAt,
             Instant createdAt
     ) {
+        this(id, workspaceId, role, githubLogin, null, tokenHash, createdBy, expiresAt, createdAt);
+    }
+
+    public Invite(
+            UUID id,
+            UUID workspaceId,
+            WorkspaceRole role,
+            String githubLogin,
+            String label,
+            String tokenHash,
+            UUID createdBy,
+            Instant expiresAt,
+            Instant createdAt
+    ) {
         this.id = id;
         this.workspaceId = workspaceId;
         this.role = role;
         this.githubLogin = githubLogin;
+        this.label = label;
         this.tokenHash = tokenHash;
         this.createdBy = createdBy;
         this.expiresAt = expiresAt;
@@ -84,6 +102,10 @@ public class Invite {
 
     public String getGithubLogin() {
         return githubLogin;
+    }
+
+    public String getLabel() {
+        return label;
     }
 
     public String getTokenHash() {

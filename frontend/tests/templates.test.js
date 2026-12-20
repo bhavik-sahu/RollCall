@@ -4,6 +4,8 @@ import {
   renderActivityHtml,
   renderDashboardHeroAndKpisHtml,
   renderFlagsHtml,
+  renderMembersListHtml,
+  renderPendingInvitesHtml,
   renderPrDrawerHtml,
   renderPrRowsHtml,
   renderRepoSummaryCardsHtml,
@@ -136,5 +138,28 @@ test("all template functions escape hostile XSS strings and quotes/backticks", (
       checkRuns: [{ name: payload, status: "completed", conclusion: "success" }],
       commits: [{ shortSha: "abc1234", subject: payload }]
     }));
+
+    assertSafeMarkup(renderPendingInvitesHtml([
+      {
+        id: payload,
+        role: "DEVELOPER",
+        githubLogin: payload,
+        label: payload,
+        createdAt: "2026-12-20T00:00:00Z",
+        expiresAt: "2026-12-27T00:00:00Z",
+        createdBy: payload
+      }
+    ]));
+
+    assertSafeMarkup(renderMembersListHtml([
+      {
+        memberId: payload,
+        displayName: payload,
+        avatarUrl: payload,
+        githubLogin: payload,
+        role: "PM",
+        joinedAt: "2026-12-01T00:00:00Z"
+      }
+    ], { pm: true }));
   }
 });

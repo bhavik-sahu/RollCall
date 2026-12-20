@@ -385,6 +385,31 @@ function handleApi(req, res, url) {
     return sendJson(res, 200, store.membersByWs[wsId] || []);
   }
 
+  const memberMatch = subPath.match(/^\/members\/([^/]+)$/);
+  if (memberMatch) {
+    if (isDev) return sendJson(res, 403, { error: "FORBIDDEN", message: "Insufficient permissions" });
+    const members = store.membersByWs[wsId] || [];
+    const target = members.find((m) => m.memberId === memberMatch[1]);
+    if (!target) return sendJson(res, 404, { error: "NOT_FOUND", message: "Member not found" });
+    const pmCount = members.filter((m) => m.role === "PM").length;
+    if (method === "PATCH") {
+      return readJsonBody(req).then((body) => {
+        if (target.role === "PM" && body.role !== "PM" && pmCount <= 1) {
+          return sendJson(res, 409, { error: "CONFLICT", message: "Workspace must retain at least one PM" });
+        }
+        target.role = body.role;
+        sendJson(res, 200, target);
+      });
+    }
+    if (method === "DELETE") {
+      if (target.role === "PM" && pmCount <= 1) {
+        return sendJson(res, 409, { error: "CONFLICT", message: "Workspace must retain at least one PM" });
+      }
+      store.membersByWs[wsId] = members.filter((m) => m.memberId !== memberMatch[1]);
+      return sendJson(res, 204, null);
+    }
+  }
+
   if (subPath === "/invites") {
     if (isDev) return sendJson(res, 403, { error: "FORBIDDEN", message: "Insufficient permissions" });
     if (method === "GET") return sendJson(res, 200, store.invitesByWs[wsId] || []);
@@ -395,13 +420,21 @@ function handleApi(req, res, url) {
           id,
           workspaceId: wsId,
           role: body.role || "DEVELOPER",
-          githubLogin: body.githubLogin || null,
+          githubLogin: body.githubLogin ? String(body.githubLogin).trim().replace(/^@/, "") : null,
+          label: body.label ? String(body.label).trim() : null,
           expiresAt: new Date(Date.now() + 7 * 86400_000).toISOString(),
           token: `mock-token-${id}`,
           acceptUrl: `http://localhost:${PORT}/#/invite/mock-token-${id}`
         };
         (store.invitesByWs[wsId] ||= []).push({
-          id, workspaceId: wsId, role: created.role, githubLogin: created.githubLogin, expiresAt: created.expiresAt, createdAt: new Date().toISOString()
+          id,
+          workspaceId: wsId,
+          role: created.role,
+          githubLogin: created.githubLogin,
+          label: created.label,
+          expiresAt: created.expiresAt,
+          createdAt: new Date().toISOString(),
+          createdBy: "Aarav Mehta"
         });
         sendJson(res, 201, created);
       });

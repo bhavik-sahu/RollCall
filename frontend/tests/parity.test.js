@@ -6,6 +6,8 @@ import {
   renderDashboardHeroAndKpisHtml,
   renderDonutStatusChartHtml,
   renderFlagsHtml,
+  renderMembersListHtml,
+  renderPendingInvitesHtml,
   renderPrDrawerHtml,
   renderPrRowsHtml,
   renderRepoSummaryCardsHtml,
@@ -104,4 +106,17 @@ test("parity: team, PR cards/table, drawer, and reviews render demo CSS classes"
   ]);
   assert.ok(reviews.includes("timeline-item"));
   assert.ok(reviews.includes("timeline-dot"));
+
+  const invitesHtml = renderPendingInvitesHtml([
+    { id: "i1", role: "DEVELOPER", githubLogin: "sara", label: "Backend Dev", createdAt: "2026-12-19T00:00:00Z", expiresAt: "2099-01-01T00:00:00Z", createdBy: "Aarav" },
+    { id: "i2", role: "DEVELOPER", githubLogin: null, label: "Open Guest", createdAt: "2026-12-19T00:00:00Z", expiresAt: "2020-01-01T00:00:00Z", createdBy: "Aarav" }
+  ], Date.parse("2026-12-20T00:00:00Z"));
+  assert.ok(invitesHtml.includes("Backend Dev"));
+  assert.ok(invitesHtml.includes("Restricted to @sara"));
+  assert.ok(invitesHtml.includes("Open link"));
+  assert.ok(invitesHtml.includes("Expired"));
+
+  const membersHtml = renderMembersListHtml(store.membersByWs[store.wsMainId], { pm: true });
+  assert.ok(membersHtml.includes("member-role-select"));
+  assert.ok(membersHtml.includes("remove-member-btn"));
 });
