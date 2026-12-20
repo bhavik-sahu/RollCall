@@ -114,3 +114,18 @@
 - **Decision:** Repo-scoped `403` (without rate-limit headers), `404`, and `409` (empty repo) are recorded in `counts.repoErrors` (`REPO_FORBIDDEN`, `REPO_NOT_FOUND`, `REPO_EMPTY`) and mark the job `PARTIAL`, whereas installation-level `401` (after retry) marks the job `FAILED` (`INSTALLATION_UNAVAILABLE`). `counts` also records `windowDays`, `windowStart`, and `apiCalls`.
 - **Why:** Prevents silent repo skipping while allowing healthy repositories in the same workspace to complete backfill.
 
+## M7 Decisions
+
+### 1. Same-Origin Vercel Proxy (Option B) & APP_BASE_URL OAuth Redirects
+- **Decision:** Vercel proxies `/api/:path*`, `/oauth2/:path*`, and `/login/oauth2/:path*` to the Render backend. Spring Security's GitHub OAuth2 `redirect-uri` is pinned to `${APP_BASE_URL}/login/oauth2/code/github`, and OAuth2 login success/failure handlers redirect to `${APP_BASE_URL}/#/dashboard` and `${APP_BASE_URL}/#/login?error=login_failed`.
+- **Why:** Avoids cross-site cookie issues (`SameSite=Lax`, `HttpOnly`, `Secure` session cookies and JS-readable `XSRF-TOKEN` pass through Vercel rewrites on the same origin) and prevents `Host` / `X-Forwarded-Host` header spoofing.
+
+### 2. Fragment-Based Invite URLs & Ephemeral Pending State
+- **Decision:** `InviteService` generates `acceptUrl` as `{APP_BASE_URL}/#/invite/{token}`, and the SPA submits `{ token }` via `POST /api/invites/accept`. Immediately upon reading the fragment, the SPA calls `history.replaceState` to remove the token from the URL bar and stores `{ token, savedAt }` in `sessionStorage` (30-minute TTL) only while awaiting OAuth login, clearing it on success, failure, or logout.
+- **Why:** URL fragments are never sent in HTTP requests, keeping raw invite tokens out of proxy/server access logs and browser history.
+
+### 3. Strict CSP (`script-src 'self'`, `object-src 'none'`) & Delegated Demo Handlers
+- **Decision:** Converted all 93 inline `on*` handlers in `app.js` to `data-rc-*` attributes handled by a single delegated listener so both live and `?demo=1` modes run under `script-src 'self'` without `'unsafe-inline'`.
+- **Why:** Eliminates inline script execution surface across the entire app while preserving the existing demo prototype UI.
+
+

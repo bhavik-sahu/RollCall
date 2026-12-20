@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -36,10 +37,18 @@ public class SecurityConfig {
 
     private final RollCallOAuth2UserService oAuth2UserService;
     private final ObjectMapper objectMapper;
+    private final String appBaseUrl;
 
-    public SecurityConfig(RollCallOAuth2UserService oAuth2UserService, ObjectMapper objectMapper) {
+    public SecurityConfig(
+            RollCallOAuth2UserService oAuth2UserService,
+            ObjectMapper objectMapper,
+            @Value("${app.base-url}") String appBaseUrl
+    ) {
         this.oAuth2UserService = oAuth2UserService;
         this.objectMapper = objectMapper;
+        this.appBaseUrl = appBaseUrl.endsWith("/")
+                ? appBaseUrl.substring(0, appBaseUrl.length() - 1)
+                : appBaseUrl;
     }
 
     /**
@@ -80,7 +89,10 @@ public class SecurityConfig {
                 )
                 .oauth2Login(oauth2 -> oauth2
                         .userInfoEndpoint(userInfo -> userInfo.userService(oAuth2UserService))
-                        .defaultSuccessUrl("/api/me", false)
+                        .successHandler((request, response, authentication) ->
+                                response.sendRedirect(this.appBaseUrl + "/#/dashboard"))
+                        .failureHandler((request, response, exception) ->
+                                response.sendRedirect(this.appBaseUrl + "/#/login?error=login_failed"))
                 )
                 .logout(logout -> logout
                         .logoutRequestMatcher(new AntPathRequestMatcher("/api/logout", "POST"))

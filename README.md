@@ -230,3 +230,29 @@ Example `GET /api/workspaces/{id}/flags` response:
 | `NO_WEBHOOK_EVENTS_RECEIVED` | The installation is older than 10 minutes and no webhook deliveries have been received. | Verify the webhook URL (`{APP_BASE_URL}/api/github/webhook`), `GITHUB_APP_WEBHOOK_SECRET`, and active webhook delivery in GitHub App settings. |
 | `BACKFILL_REPO_ERRORS` | The latest backfill job encountered per-repository errors (`REPO_FORBIDDEN`, `REPO_NOT_FOUND`, or `REPO_EMPTY`). | Inspect `latestBackfillJob.counts.repoErrors` and verify repository access or untrack archived/empty/removed repositories. |
 
+### Frontend & Vercel Proxy Setup (M7)
+
+- **Backend proxy target (`vercel.json`):** `https://rollcall-papo.onrender.com`
+- **Rewrites:** `frontend/vercel.json` proxies `/api/:path*`, `/oauth2/:path*`, and `/login/oauth2/:path*` to `https://rollcall-papo.onrender.com` so the browser only talks to one origin (`https://rollcall-virid.vercel.app`). Vercel rewrites forward `Set-Cookie` headers (`SESSION` with `HttpOnly; Secure; SameSite=Lax` and JS-readable `XSRF-TOKEN`) cleanly on the same origin.
+- **Security headers:** `Content-Security-Policy` (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `connect-src 'self'`, `img-src 'self' https://avatars.githubusercontent.com data:`, `frame-ancestors 'none'`, `base-uri 'self'`, `form-action 'self'`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, and `Referrer-Policy: strict-origin-when-cross-origin`. All inline event handlers were converted to `data-rc-*` delegated listeners so `script-src 'self'` requires no `'unsafe-inline'`.
+- **Invite links:** `POST /api/workspaces/{id}/invites` returns `acceptUrl` as `{APP_BASE_URL}/#/invite/{token}`. On `#/invite/{token}`, the SPA immediately strips the token from the address bar via `history.replaceState`, holds `{token, savedAt}` in `sessionStorage` for up to 30 minutes if login is required, submits it via `POST /api/invites/accept`, and clears it on success, failure, or logout.
+- **Demo mode:** Append `?demo=1` (or click **View demo** on `#/login`) to view mock data with a visible `Demo data` badge. Real sessions never fall back to mock data.
+
+#### Frontend Tests
+
+```bash
+cd frontend
+npm test
+# or directly: node --test tests/*.test.js
+```
+
+#### Cutover Checklist
+
+a) Deploy backend with the new code.
+b) In the GitHub OAuth App **ADD** the redirect URI `https://rollcall-virid.vercel.app/login/oauth2/code/github` (keep the Render one until cutover is verified).
+c) In the GitHub App **ADD** the callback and setup URL `https://rollcall-virid.vercel.app/api/github/install/callback` if the form allows several; otherwise replace the single one at cutover.
+d) Keep the webhook URL on Render: `https://rollcall-papo.onrender.com/api/github/webhook`.
+e) Set `APP_BASE_URL` on Render to `https://rollcall-virid.vercel.app` at cutover.
+f) Test login, install, invite and logout on the Vercel address, then remove the old URLs.
+
+
