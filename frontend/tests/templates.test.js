@@ -2,10 +2,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   renderActivityHtml,
+  renderDashboardHeroAndKpisHtml,
   renderFlagsHtml,
+  renderPrDrawerHtml,
   renderPrRowsHtml,
+  renderRepoSummaryCardsHtml,
   renderReviewsHtml,
-  renderStandupHtml
+  renderStandupHtml,
+  renderTeamGridHtml
 } from "../templates.js";
 
 const HOSTILE = [
@@ -91,5 +95,46 @@ test("all template functions escape hostile XSS strings and quotes/backticks", (
       }
     ]);
     assertSafeMarkup(reviewsHtml);
+
+    assertSafeMarkup(renderDashboardHeroAndKpisHtml({
+      workspaceName: payload,
+      scopeLabel: payload,
+      summary: { mergedInRange: 1, openPrs: 1, waitingForReview: 1, medianReviewTurnaroundHours: 1.0 },
+      activeFlagsCount: 1
+    }));
+
+    assertSafeMarkup(renderRepoSummaryCardsHtml([
+      { id: payload, fullName: payload, openPrs: 1, mergedInRange: 1, failingCi: 0, contributorsCount: 1 }
+    ]));
+
+    assertSafeMarkup(renderTeamGridHtml([
+      {
+        githubId: 1,
+        login: payload,
+        displayName: payload,
+        avatarUrl: payload,
+        memberLinked: true,
+        role: payload,
+        repos: [{ fullName: payload }],
+        counts: { prsOpened: 1, prsMerged: 1, reviewsGiven: 1 }
+      }
+    ], { pm: true }));
+
+    assertSafeMarkup(renderPrDrawerHtml({
+      number: 42,
+      title: payload,
+      state: "open",
+      draft: false,
+      headRef: payload,
+      baseRef: payload,
+      author: { login: payload },
+      ciStatus: "PASSING",
+      additions: 1,
+      deletions: 1,
+      ageDays: 1,
+      reviews: [{ reviewer: { login: payload }, state: "APPROVED" }],
+      checkRuns: [{ name: payload, status: "completed", conclusion: "success" }],
+      commits: [{ shortSha: "abc1234", subject: payload }]
+    }));
   }
 });

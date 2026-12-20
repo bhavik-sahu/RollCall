@@ -238,6 +238,14 @@ Example `GET /api/workspaces/{id}/flags` response:
 - **Invite links:** `POST /api/workspaces/{id}/invites` returns `acceptUrl` as `{APP_BASE_URL}/#/invite/{token}`. On `#/invite/{token}`, the SPA immediately strips the token from the address bar via `history.replaceState`, holds `{token, savedAt}` in `sessionStorage` for up to 30 minutes if login is required, submits it via `POST /api/invites/accept`, and clears it on success, failure, or logout.
 - **Demo mode:** Append `?demo=1` (or click **View demo** on `#/login`) to view mock data with a visible `Demo data` badge. Real sessions never fall back to mock data.
 
+#### Local Frontend Development (Mock API Server)
+
+```bash
+node frontend/dev/mock-api.js
+```
+
+Open `http://localhost:3000` for a PM session (or `http://localhost:3000/?role=developer` for a Developer session). `frontend/.vercelignore` excludes `dev/`, `tests/`, and `package.json` from Vercel deployments.
+
 #### Frontend Tests
 
 ```bash

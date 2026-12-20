@@ -2,18 +2,34 @@ import { createApiClient, ApiError } from "./api.js";
 import { escapeHtml, safeAvatarUrl } from "./sanitize.js";
 import { mergeCursorPage, buildQuery } from "./pagination.js";
 import {
+  renderDashboardHeroAndKpisHtml,
+  renderDonutStatusChartHtml,
+  renderVelocityBarChartHtml,
+  renderTurnaroundLineChartHtml,
+  renderRepoSummaryCardsHtml,
+  renderRepoTagHtml,
   renderFlagsHtml,
   renderStandupHtml,
   renderActivityHtml,
+  renderTeamGridHtml,
   renderPrRowsHtml,
+  renderPrDrawerHtml,
   renderReviewsHtml
 } from "./templates.js";
 
 export {
+  renderDashboardHeroAndKpisHtml,
+  renderDonutStatusChartHtml,
+  renderVelocityBarChartHtml,
+  renderTurnaroundLineChartHtml,
+  renderRepoSummaryCardsHtml,
+  renderRepoTagHtml,
   renderFlagsHtml,
   renderStandupHtml,
   renderActivityHtml,
+  renderTeamGridHtml,
   renderPrRowsHtml,
+  renderPrDrawerHtml,
   renderReviewsHtml
 };
 
@@ -79,7 +95,7 @@ export function createLiveApp() {
   let activeWorkspace = null;
   let trackedRepos = [];
   let selectedRepoId = "all";
-  let currentPrState = { items: [], nextCursor: null, hasMore: false, filters: { state: "open", author: "", q: "", from: "", to: "" } };
+  let currentPrState = { items: [], nextCursor: null, hasMore: false, viewMode: "card", filters: { state: "open", author: "", q: "", from: "", to: "" } };
   let currentActivityState = { items: [], nextCursor: null, hasMore: false };
   let currentFlagsState = { items: [], nextCursor: null, hasMore: false, includeDismissed: false };
   let backfillPollTimer = null;
@@ -326,8 +342,16 @@ export function createLiveApp() {
     }
 
     const prClose = document.getElementById("pr-drawer-close");
+    const prOverlay = document.getElementById("pr-drawer-overlay");
     prClose?.addEventListener("click", () => {
-      document.getElementById("pr-drawer-overlay")?.classList.remove("open");
+      prOverlay?.classList.remove("open");
+      if (prOverlay) prOverlay.style.display = "none";
+    });
+    prOverlay?.addEventListener("click", (e) => {
+      if (e.target === prOverlay) {
+        prOverlay.classList.remove("open");
+        prOverlay.style.display = "none";
+      }
     });
 
     const searchInput = document.getElementById("global-search-input");
@@ -548,10 +572,16 @@ export function createLiveApp() {
         await renderLiveReports(container, wsId);
         break;
       case "#/tasks":
-        renderEmptyCard(container, "Jira Tasks — Coming soon", "Task board integration is planned for a future milestone.");
+        container.innerHTML = `
+          <div class="hero-deck"><div class="hero-deck-header"><div class="hero-deck-title-group"><h1>Tasks Board</h1><div class="hero-deck-sub">Jira integration</div></div><span class="pill pill-neutral">Coming soon</span></div></div>
+          <div class="state-card"><div class="state-card-title">Jira Tasks — Coming soon</div><div class="state-card-sub">Task board integration is planned for a future milestone.</div></div>
+        `;
         break;
       case "#/calendar":
-        renderEmptyCard(container, "Calendar & Availability — Coming soon", "Calendar integration is planned for a future milestone.");
+        container.innerHTML = `
+          <div class="hero-deck"><div class="hero-deck-header"><div class="hero-deck-title-group"><h1>Calendar &amp; Availability</h1><div class="hero-deck-sub">Schedule integration</div></div><span class="pill pill-neutral">Coming soon</span></div></div>
+          <div class="state-card"><div class="state-card-title">Calendar &amp; Availability — Coming soon</div><div class="state-card-sub">Calendar integration is planned for a future milestone.</div></div>
+        `;
         break;
       default:
         await renderLiveDashboard(container, wsId);
@@ -574,57 +604,69 @@ export function createLiveApp() {
       currentFlagsState = { ...mergeCursorPage([], flagsPage), includeDismissed: false };
       currentActivityState = mergeCursorPage([], activityPage);
 
-      const turnaround = summary.medianReviewTurnaroundHours != null
-        ? `${summary.medianReviewTurnaroundHours.toFixed(1)}h`
-        : "—";
+      const scopeLabel = selectedRepoId === "all"
+        ? `${trackedRepos.length} repositories`
+        : (trackedRepos.find((r) => r.id === selectedRepoId)?.fullName || "Selected repository");
+
+      const bindPrButtons = () => {
+        container.querySelectorAll(".pr-open-btn").forEach((btn) => {
+          btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
+        });
+      };
 
       container.innerHTML = `
-        <div class="kpi-unified-bar">
-          <div class="kpi-cell"><div class="kpi-label">Merged (7d)</div><div class="kpi-value">${escapeHtml(summary.mergedInRange)}</div></div>
-          <div class="kpi-cell"><div class="kpi-label">Open PRs</div><div class="kpi-value">${escapeHtml(summary.openPrs)}</div></div>
-          <div class="kpi-cell"><div class="kpi-label">Awaiting Review</div><div class="kpi-value">${escapeHtml(summary.waitingForReview)}</div></div>
-          <div class="kpi-cell"><div class="kpi-label">Median Review</div><div class="kpi-value">${escapeHtml(turnaround)}</div></div>
-        </div>
+        ${renderDashboardHeroAndKpisHtml({
+          workspaceName: activeWorkspace?.workspaceName || "RollCall",
+          scopeLabel,
+          summary,
+          activeFlagsCount: currentFlagsState.items.length
+        })}
 
-        ${isPm() && Array.isArray(repoSummaries) && repoSummaries.length ? `
-          <div class="card" style="margin-top:1rem;padding:1.25rem;">
-            <h3 style="margin-bottom:0.75rem;">Tracked Repositories</h3>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0.75rem;">
-              ${repoSummaries.map((r) => `
-                <div class="kpi-cell" style="border:1px solid var(--border);border-radius:var(--radius-md);padding:0.9rem;">
-                  <div class="mono" style="font-weight:600;">${escapeHtml(r.fullName)}</div>
-                  <div class="muted" style="font-size:0.82rem;margin-top:0.35rem;">
-                    Open: ${escapeHtml(r.openPrs)} • Merged: ${escapeHtml(r.mergedInRange)} • Failing CI: ${escapeHtml(r.failingCi)}
-                  </div>
-                </div>
-              `).join("")}
+        <div class="standup-digest-card">
+          <div class="standup-digest-header">
+            <div>
+              <h2 class="card-title">Daily Standup Digest</h2>
+              <span class="muted" style="font-size:0.75rem;">Auto-compiled from GitHub activity</span>
             </div>
-          </div>
-        ` : ""}
-
-        <div class="card" style="margin-top:1rem;padding:1.25rem;">
-          <h3 style="margin-bottom:0.75rem;">Needs Attention (${currentFlagsState.items.length})</h3>
-          <div id="live-flags-list">
-            ${renderFlagsHtml(currentFlagsState.items, { pm: isPm() })}
-          </div>
-        </div>
-
-        <div class="card" style="margin-top:1rem;padding:1.25rem;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
-            <h3>Standup Digest (24h)</h3>
-            <button type="button" class="btn btn-secondary" id="copy-standup-btn">Copy for Slack</button>
+            <button type="button" class="btn btn-sm btn-secondary" id="copy-standup-btn">Copy for Slack</button>
           </div>
           ${renderStandupHtml(standup)}
         </div>
 
-        <div class="card" style="margin-top:1rem;padding:1.25rem;">
-          <h3 style="margin-bottom:0.75rem;">Recent Activity</h3>
-          <div id="live-activity-list">${renderActivityHtml(currentActivityState.items)}</div>
+        ${isPm() && Array.isArray(repoSummaries) && repoSummaries.length ? renderRepoSummaryCardsHtml(repoSummaries) : ""}
+
+        <div class="analytics-grid-modern">
+          ${renderDonutStatusChartHtml(summary.statusDistribution)}
+          ${renderVelocityBarChartHtml(summary.mergedPerDay || [])}
+          ${renderTurnaroundLineChartHtml(summary.medianFirstReviewHoursPerDay || [])}
+        </div>
+
+        <div class="card attention-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h2 class="card-title">Needs Attention (${currentFlagsState.items.length})</h2>
+              <span class="pill pill-danger"><span class="dot dot-red"></span>Action required</span>
+            </div>
+          </div>
+          <div class="attention-list" id="live-flags-list">
+            ${renderFlagsHtml(currentFlagsState.items, { pm: isPm() })}
+          </div>
+        </div>
+
+        <div class="card activity-feed-card">
+          <div class="card-header">
+            <div class="card-title-group">
+              <h3 class="card-title">Live Activity Feed</h3>
+              <span class="pill pill-neutral">Chronological Telemetry</span>
+            </div>
+          </div>
+          <div class="feed-items-list" id="live-activity-list">${renderActivityHtml(currentActivityState.items)}</div>
           ${currentActivityState.hasMore ? `<button type="button" class="btn btn-secondary" id="load-more-activity-btn" style="margin-top:0.75rem;">Load more</button>` : ""}
         </div>
       `;
 
       bindFlagButtons(container, wsId);
+      bindPrButtons();
       container.querySelector("#copy-standup-btn")?.addEventListener("click", () => copyStandupText(standup));
       container.querySelector("#load-more-activity-btn")?.addEventListener("click", async () => {
         const nextPage = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/activity${buildQuery({ repo: selectedRepoId, cursor: currentActivityState.nextCursor, limit: 25 })}`);
@@ -684,20 +726,13 @@ export function createLiveApp() {
         return;
       }
       container.innerHTML = `
-        <div class="card" style="padding:1.25rem;">
-          <h3 style="margin-bottom:0.75rem;">Team Roster (${team.length})</h3>
-          ${team.map((m) => `
-            <div class="settings-field-row">
-              <div>
-                <div><strong>${escapeHtml(m.displayName || m.login)}</strong> (@${escapeHtml(m.login)})</div>
-                <div class="settings-field-desc">
-                  ${m.counts ? `PRs opened: ${escapeHtml(m.counts.prsOpened)} • Merged: ${escapeHtml(m.counts.prsMerged)} • Reviews: ${escapeHtml(m.counts.reviewsGiven)} • Commits: ${escapeHtml(m.counts.commits)}` : ""}
-                </div>
-              </div>
-              <a href="#/developer?githubId=${encodeURIComponent(m.githubId)}" class="btn btn-secondary">Profile</a>
-            </div>
-          `).join("")}
+        <div style="margin-bottom:1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+          <div>
+            <h2 style="font-size:1.25rem; font-weight:600; letter-spacing:-0.02em;">Team Roster</h2>
+            <p class="muted" style="font-size:0.8rem;">${escapeHtml(team.length)} contributors in scope</p>
+          </div>
         </div>
+        ${renderTeamGridHtml(team, { pm: isPm() })}
       `;
     } catch (err) {
       renderErrorCard(container, err.message, () => renderLiveTeam(container, wsId));
@@ -719,29 +754,51 @@ export function createLiveApp() {
       }
       const profile = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/developers/${encodeURIComponent(targetId)}/profile${buildQuery({ repo: selectedRepoId })}`);
       const h = profile.header;
+      const avatar = safeAvatarUrl(h.avatarUrl);
+      const initials = (h.displayName || h.login || "?").slice(0, 2).toUpperCase();
       container.innerHTML = `
-        <div class="card" style="padding:1.25rem;">
-          <h3>${escapeHtml(h.displayName || h.login)} (@${escapeHtml(h.login)})</h3>
-          <div class="muted" style="margin-top:0.3rem;">
-            PRs opened: ${escapeHtml(h.counts?.prsOpened ?? 0)} • Merged: ${escapeHtml(h.counts?.prsMerged ?? 0)} • Reviews: ${escapeHtml(h.counts?.reviewsGiven ?? 0)} • Commits: ${escapeHtml(h.counts?.commits ?? 0)}
+        <div class="profile-hero">
+          <div style="display:flex;align-items:center;gap:1.1rem;flex-wrap:wrap;">
+            <div class="avatar-lg">${avatar ? `<img src="${escapeHtml(avatar)}" alt="" style="width:100%;height:100%;border-radius:inherit;object-fit:cover;">` : escapeHtml(initials)}</div>
+            <div>
+              <h2 style="font-size:1.35rem;font-weight:700;">${escapeHtml(h.displayName || h.login)}</h2>
+              <p class="muted" style="font-size:0.82rem;">@${escapeHtml(h.login)}${h.role ? ` · ${escapeHtml(h.role)}` : ""}</p>
+              <div style="display:flex;gap:0.45rem;margin-top:0.5rem;flex-wrap:wrap;">
+                ${(h.repos || []).map((r) => renderRepoTagHtml(r.fullName)).join(" ")}
+              </div>
+            </div>
+          </div>
+          <div class="profile-hero-stats">
+            <div class="hero-stat-box"><span class="hero-stat-val tabular-nums">${escapeHtml(h.counts?.prsOpened ?? 0)}</span><span class="hero-stat-lbl">PRs Opened</span></div>
+            <div class="hero-stat-box"><span class="hero-stat-val tabular-nums">${escapeHtml(h.counts?.prsMerged ?? 0)}</span><span class="hero-stat-lbl">Merged</span></div>
+            <div class="hero-stat-box"><span class="hero-stat-val tabular-nums">${escapeHtml(h.counts?.reviewsGiven ?? 0)}</span><span class="hero-stat-lbl">Reviews</span></div>
           </div>
         </div>
-        <div class="card" style="padding:1.25rem;margin-top:1rem;">
-          <div style="display:flex;gap:0.5rem;margin-bottom:1rem;">
-            <button type="button" class="btn btn-secondary dev-tab-btn" data-tab="timeline">Timeline (${profile.timeline?.items?.length || 0})</button>
-            <button type="button" class="btn btn-secondary dev-tab-btn" data-tab="prs">Pull Requests (${profile.pullRequests?.items?.length || 0})</button>
-            <button type="button" class="btn btn-secondary dev-tab-btn" data-tab="reviews">Reviews (${profile.reviews?.items?.length || 0})</button>
+        <div class="profile-tabs-header">
+          <div class="profile-tabs-nav" id="profile-tabs">
+            <button type="button" class="tab-btn active dev-tab-btn" data-tab="timeline">Activity Timeline (${profile.timeline?.items?.length || 0})</button>
+            <button type="button" class="tab-btn dev-tab-btn" data-tab="prs">Pull Requests (${profile.pullRequests?.items?.length || 0})</button>
+            <button type="button" class="tab-btn dev-tab-btn" data-tab="reviews">Reviews (${profile.reviews?.items?.length || 0})</button>
           </div>
-          <div id="dev-tab-content">${renderActivityHtml(profile.timeline?.items || [])}</div>
         </div>
+        <div class="profile-tab-pane" id="dev-tab-content">${renderActivityHtml(profile.timeline?.items || [])}</div>
       `;
+      const bindPrButtons = () => {
+        container.querySelectorAll(".pr-open-btn").forEach((btn) => {
+          btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
+        });
+      };
       container.querySelectorAll(".dev-tab-btn").forEach((btn) => {
         btn.addEventListener("click", () => {
+          container.querySelectorAll(".dev-tab-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
           const tab = btn.getAttribute("data-tab");
           const mount = container.querySelector("#dev-tab-content");
           if (tab === "timeline") mount.innerHTML = renderActivityHtml(profile.timeline?.items || []);
-          else if (tab === "prs") mount.innerHTML = renderPrRowsHtml(profile.pullRequests?.items || []);
-          else mount.innerHTML = renderReviewsHtml(profile.reviews?.items || []);
+          else if (tab === "prs") {
+            mount.innerHTML = renderPrRowsHtml(profile.pullRequests?.items || [], { viewMode: "card" });
+            bindPrButtons();
+          } else mount.innerHTML = renderReviewsHtml(profile.reviews?.items || []);
         });
       });
     } catch (err) {
@@ -762,11 +819,18 @@ export function createLiveApp() {
         to: f.to,
         limit: 25
       })}`);
-      currentPrState = { ...mergeCursorPage([], page), filters: f };
+      currentPrState = { ...mergeCursorPage([], page), viewMode: currentPrState.viewMode, filters: f };
 
       container.innerHTML = `
-        <div class="card" style="padding:1.25rem;margin-bottom:1rem;">
-          <form id="pr-filter-form" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:0.75rem;">
+          <h2 style="font-size:1.25rem;font-weight:600;">Pull Requests</h2>
+          <div class="view-switcher">
+            <button type="button" class="view-switch-btn ${currentPrState.viewMode === "card" ? "active" : ""}" data-view="card">Cards</button>
+            <button type="button" class="view-switch-btn ${currentPrState.viewMode === "table" ? "active" : ""}" data-view="table">Table</button>
+          </div>
+        </div>
+        <div class="table-filter-bar">
+          <form id="pr-filter-form" class="filter-group" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
             <select id="pr-state-filter" class="form-control">
               <option value="all" ${f.state === "all" ? "selected" : ""}>All states</option>
               <option value="open" ${f.state === "open" ? "selected" : ""}>Open</option>
@@ -778,12 +842,28 @@ export function createLiveApp() {
             ${isPm() ? `<input type="text" id="pr-author-filter" class="form-control" placeholder="Author login" value="${escapeHtml(f.author)}">` : ""}
             <button type="submit" class="btn btn-primary">Filter</button>
           </form>
+          <div class="mono muted" style="font-size:0.75rem;">Showing ${currentPrState.items.length} pull requests</div>
         </div>
-        <div class="card" style="padding:1.25rem;">
-          <div id="live-pr-list">${renderPrRowsHtml(currentPrState.items)}</div>
-          ${currentPrState.hasMore ? `<button type="button" class="btn btn-secondary" id="pr-load-more-btn" style="margin-top:0.75rem;">Load more</button>` : ""}
-        </div>
+        <div id="live-pr-list">${renderPrRowsHtml(currentPrState.items, { viewMode: currentPrState.viewMode })}</div>
+        ${currentPrState.hasMore ? `<button type="button" class="btn btn-secondary" id="pr-load-more-btn" style="margin-top:0.75rem;">Load more</button>` : ""}
       `;
+
+      const bindDrawer = () => {
+        container.querySelectorAll(".pr-open-btn").forEach((btn) => {
+          btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
+        });
+      };
+      bindDrawer();
+
+      container.querySelectorAll(".view-switch-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          currentPrState.viewMode = btn.getAttribute("data-view");
+          container.querySelectorAll(".view-switch-btn").forEach((b) => b.classList.remove("active"));
+          btn.classList.add("active");
+          container.querySelector("#live-pr-list").innerHTML = renderPrRowsHtml(currentPrState.items, { viewMode: currentPrState.viewMode });
+          bindDrawer();
+        });
+      });
 
       container.querySelector("#pr-filter-form")?.addEventListener("submit", (e) => {
         e.preventDefault();
@@ -794,13 +874,6 @@ export function createLiveApp() {
         renderLivePullRequests(container, wsId);
       });
 
-      const bindDrawer = () => {
-        container.querySelectorAll(".pr-open-btn").forEach((btn) => {
-          btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
-        });
-      };
-      bindDrawer();
-
       container.querySelector("#pr-load-more-btn")?.addEventListener("click", async () => {
         const next = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/pull-requests${buildQuery({
           repo: selectedRepoId,
@@ -810,8 +883,8 @@ export function createLiveApp() {
           cursor: currentPrState.nextCursor,
           limit: 25
         })}`);
-        currentPrState = { ...mergeCursorPage(currentPrState.items, next), filters: f };
-        container.querySelector("#live-pr-list").innerHTML = renderPrRowsHtml(currentPrState.items);
+        currentPrState = { ...mergeCursorPage(currentPrState.items, next), viewMode: currentPrState.viewMode, filters: f };
+        container.querySelector("#live-pr-list").innerHTML = renderPrRowsHtml(currentPrState.items, { viewMode: currentPrState.viewMode });
         bindDrawer();
         if (!currentPrState.hasMore) container.querySelector("#pr-load-more-btn")?.remove();
       });
@@ -826,31 +899,14 @@ export function createLiveApp() {
     const title = document.getElementById("pr-drawer-title");
     const repo = document.getElementById("pr-drawer-repo");
     if (!overlay || !body) return;
+    overlay.style.display = "block";
     overlay.classList.add("open");
     body.innerHTML = `<div class="skeleton-box"></div>`;
     try {
       const detail = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/pull-requests/${encodeURIComponent(prId)}`);
       if (repo) repo.textContent = detail.repo?.fullName || "";
       if (title) title.textContent = `#${detail.number} ${detail.title}`;
-      body.innerHTML = `
-        <div class="drawer-section">
-          <div class="drawer-section-title">Summary</div>
-          <div>State: ${escapeHtml(detail.state)} • Branch: ${escapeHtml(detail.headRef)} → ${escapeHtml(detail.baseRef)}</div>
-          <div class="muted">+${escapeHtml(detail.additions)} / -${escapeHtml(detail.deletions)} across ${escapeHtml(detail.changedFiles)} files</div>
-        </div>
-        <div class="drawer-section">
-          <div class="drawer-section-title">Reviews (${detail.reviews?.length || 0})</div>
-          ${(detail.reviews || []).map((r) => `<div>@${escapeHtml(r.reviewer?.login || "unknown")}: ${escapeHtml(r.state)}</div>`).join("") || `<div class="muted">None</div>`}
-        </div>
-        <div class="drawer-section">
-          <div class="drawer-section-title">Check Runs (${detail.checkRuns?.length || 0})</div>
-          ${(detail.checkRuns || []).map((c) => `<div>${escapeHtml(c.name)}: ${escapeHtml(c.conclusion || c.status)}</div>`).join("") || `<div class="muted">None</div>`}
-        </div>
-        <div class="drawer-section">
-          <div class="drawer-section-title">Commits (${detail.commits?.length || 0})</div>
-          ${(detail.commits || []).map((c) => `<div><span class="mono">${escapeHtml(c.shortSha)}</span> ${escapeHtml(c.subject)}</div>`).join("") || `<div class="muted">None</div>`}
-        </div>
-      `;
+      body.innerHTML = renderPrDrawerHtml(detail);
     } catch (err) {
       body.innerHTML = `<div class="state-card-sub">${escapeHtml(err.message)}</div>`;
     }
@@ -861,19 +917,27 @@ export function createLiveApp() {
     try {
       const s = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/settings`);
       container.innerHTML = `
-        <div class="card" style="padding:1.5rem;max-width:720px;">
-          <h3 style="margin-bottom:1rem;">Flag Threshold Settings</h3>
-          <form id="live-settings-form">
-            ${settingInput("staleReviewDays", "Stale review days (1-90)", s.staleReviewDays, 1, 90)}
-            ${settingInput("largePrLines", "Large PR lines (50-10000)", s.largePrLines, 50, 10000)}
-            ${settingInput("quietDays", "Quiet contributor days (1-90)", s.quietDays, 1, 90)}
-            ${settingInput("changesRequestedStaleDays", "Changes requested stale days (1-90)", s.changesRequestedStaleDays, 1, 90)}
-            ${settingInput("bottleneckSharePercent", "Bottleneck share % (30-100)", s.bottleneckSharePercent, 30, 100)}
-            ${settingInput("bottleneckMinReviews", "Bottleneck min reviews (1-1000)", s.bottleneckMinReviews, 1, 1000)}
-            ${settingInput("bottleneckWindowDays", "Bottleneck window days (1-90)", s.bottleneckWindowDays, 1, 90)}
-            <div id="settings-error" class="state-card-sub" style="color:var(--red);"></div>
-            <button type="submit" class="btn btn-primary">Save Settings</button>
-          </form>
+        <div class="settings-form-grid">
+          <div class="card" style="padding:1.5rem;">
+            <h3 style="margin-bottom:1rem;">Flag Threshold Settings</h3>
+            <form id="live-settings-form">
+              ${settingInput("staleReviewDays", "Stale review days (1-90)", s.staleReviewDays, 1, 90)}
+              ${settingInput("largePrLines", "Large PR lines (50-10000)", s.largePrLines, 50, 10000)}
+              ${settingInput("quietDays", "Quiet contributor days (1-90)", s.quietDays, 1, 90)}
+              ${settingInput("changesRequestedStaleDays", "Changes requested stale days (1-90)", s.changesRequestedStaleDays, 1, 90)}
+              ${settingInput("bottleneckSharePercent", "Bottleneck share % (30-100)", s.bottleneckSharePercent, 30, 100)}
+              ${settingInput("bottleneckMinReviews", "Bottleneck min reviews (1-1000)", s.bottleneckMinReviews, 1, 1000)}
+              ${settingInput("bottleneckWindowDays", "Bottleneck window days (1-90)", s.bottleneckWindowDays, 1, 90)}
+              <div id="settings-error" class="state-card-sub" style="color:var(--red);"></div>
+              <button type="submit" class="btn btn-primary">Save Settings</button>
+            </form>
+          </div>
+          <div class="privacy-callout-box">
+            <div style="font-weight:800;font-size:0.9rem;margin-bottom:0.35rem;">RollCall Ethical Engineering Guarantee</div>
+            <p style="font-size:0.82rem;color:var(--text-secondary);line-height:1.5;">
+              "RollCall shows work signals, not productivity scores." RollCall does not rank engineers by commits or lines of code, measure keystrokes, or track screen time.
+            </p>
+          </div>
         </div>
       `;
       container.querySelector("#live-settings-form")?.addEventListener("submit", async (e) => {
@@ -1077,9 +1141,12 @@ export function createLiveApp() {
     try {
       const standup = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/standup${buildQuery({ repo: selectedRepoId })}`);
       container.innerHTML = `
-        <div class="card" style="padding:1.25rem;margin-bottom:1rem;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
-            <h3>Standup Digest</h3>
+        <div class="standup-digest-card">
+          <div class="standup-digest-header">
+            <div>
+              <h2 class="card-title">Daily Standup Digest</h2>
+              <span class="muted" style="font-size:0.75rem;">Auto-compiled from GitHub activity</span>
+            </div>
             <button type="button" class="btn btn-primary" id="reports-copy-slack-btn">Copy for Slack</button>
           </div>
           ${renderStandupHtml(standup)}
