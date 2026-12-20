@@ -75,7 +75,7 @@ public class InviteService {
         );
         inviteRepository.save(invite);
 
-        String acceptUrl = appBaseUrl + "/api/invites/accept?token=" + rawToken;
+        String acceptUrl = appBaseUrl + "/#/invite/" + rawToken;
 
         return new InviteCreatedResponse(
                 invite.getId(),

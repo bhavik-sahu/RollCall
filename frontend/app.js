@@ -1,3 +1,5 @@
+import { createLiveApp } from "./live.js";
+
 /**
  * ============================================================================
  * RollCall — Modern Minimalist Telemetry (v1.2.0 Multi-Repo Edition)
@@ -996,7 +998,7 @@ function buildRcDropdown({ id, selected, items, onchange = "", extraCls = "", al
          role="option"
          aria-selected="${item.value === selectedItem.value ? 'true' : 'false'}"
          data-value="${escapeAttr(item.value)}"
-         onclick="rcDropdownSelect('${escapeAttr(id)}', this)">
+         data-rc-action="dropdown-select" data-rc-id="${escapeAttr(id)}">
       <span class="rc-dropdown-item-label">${item.label}</span>
       <svg class="rc-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></svg>
     </div>
@@ -1005,7 +1007,7 @@ function buildRcDropdown({ id, selected, items, onchange = "", extraCls = "", al
   return `
     <div class="rc-dropdown ${extraCls}" id="${escapeAttr(id)}" data-selected="${escapeAttr(selectedItem.value)}"${title ? ` title="${escapeAttr(title)}"` : ""}>
       <button class="rc-dropdown-trigger${monoTrigger ? ' mono-trigger' : ''}"
-              onclick="rcToggleDropdown('${escapeAttr(id)}')" type="button" aria-haspopup="listbox" aria-expanded="false">
+              data-rc-action="dropdown-toggle" data-rc-id="${escapeAttr(id" type="button" aria-haspopup="listbox" aria-expanded="false">
         <span class="rc-dropdown-label">${selectedItem.label}</span>
         <svg class="rc-dropdown-chevron" viewBox="0 0 24 24">
           <polyline points="6 9 12 15 18 9"/>
@@ -1520,23 +1522,23 @@ function renderLoginScreen(container) {
           </div>
         </div>
 
-        <form id="fake-login-form" onsubmit="event.preventDefault(); window.location.hash='#/dashboard';">
+        <form id="fake-login-form" data-rc-submit="nav-dashboard">
           <div style="margin-bottom: 1.25rem;">
             <label style="display:block; font-size:0.75rem; color:var(--text-muted); margin-bottom:0.4rem; font-weight:500;">Developer / PM Email</label>
             <input type="email" class="form-control" style="width:100%; border-radius:var(--radius-pill);" value="alex.pm@acme.dev" required>
           </div>
 
-          <button type="button" class="btn btn-primary" style="width:100%; padding:0.75rem; font-size:0.88rem;" onclick="window.location.hash='#/dashboard';">
+          <button type="button" class="btn btn-primary" style="width:100%; padding:0.75rem; font-size:0.88rem;" data-rc-action="nav" data-rc-hash="#/dashboard">
             Continue with GitHub
           </button>
 
           <div class="login-divider"><span>OR QUICK LAUNCH</span></div>
 
           <div style="display:flex; gap:0.75rem;">
-            <button type="button" class="btn btn-secondary" style="flex:1;" onclick="switchRole('pm'); window.location.hash='#/dashboard';">
+            <button type="button" class="btn btn-secondary" style="flex:1;" data-rc-action="login-role" data-rc-role="pm" data-rc-hash="#/dashboard">
               Enter as PM
             </button>
-            <button type="button" class="btn btn-secondary" style="flex:1;" onclick="switchRole('developer'); window.location.hash='#/calendar';">
+            <button type="button" class="btn btn-secondary" style="flex:1;" data-rc-action="login-role" data-rc-role="developer" data-rc-hash="#/calendar">
               Enter as Developer
             </button>
           </div>
@@ -1570,19 +1572,19 @@ function renderOnboardingScreen(container) {
       </div>
 
       <div class="stepper-progress">
-        <div class="step-node ${step >= 1 ? (step > 1 ? 'completed' : 'active') : ''}" onclick="goToOnboardingStep(1)">
+        <div class="step-node ${step >= 1 ? (step > 1 ? 'completed' : 'active') : ''}" data-rc-action="onboarding-step" data-rc-arg="1">
           <div class="step-circle">${step > 1 ? '✓' : '1'}</div>
           <span class="step-title">GitHub App</span>
         </div>
-        <div class="step-node ${step >= 2 ? (step > 2 ? 'completed' : 'active') : ''}" onclick="goToOnboardingStep(2)">
+        <div class="step-node ${step >= 2 ? (step > 2 ? 'completed' : 'active') : ''}" data-rc-action="onboarding-step" data-rc-arg="2">
           <div class="step-circle">${step > 2 ? '✓' : '2'}</div>
           <span class="step-title">Select Repos</span>
         </div>
-        <div class="step-node ${step >= 3 ? (step > 3 ? 'completed' : 'active') : ''}" onclick="goToOnboardingStep(3)">
+        <div class="step-node ${step >= 3 ? (step > 3 ? 'completed' : 'active') : ''}" data-rc-action="onboarding-step" data-rc-arg="3">
           <div class="step-circle">${step > 3 ? '✓' : '3'}</div>
           <span class="step-title">Team Roster</span>
         </div>
-        <div class="step-node ${step >= 4 ? 'active' : ''}" onclick="goToOnboardingStep(4)">
+        <div class="step-node ${step >= 4 ? 'active' : ''}" data-rc-action="onboarding-step" data-rc-arg="4">
           <div class="step-circle">4</div>
           <span class="step-title">Data Ingestion</span>
         </div>
@@ -1608,7 +1610,7 @@ function renderOnboardingScreen(container) {
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.75rem;">
               <span class="pill pill-healthy">Connected</span>
-              <button class="btn btn-sm btn-secondary" onclick="showToast('GitHub App is active.')">Configure</button>
+              <button class="btn btn-sm btn-secondary" data-rc-action="toast" data-rc-arg="GitHub App is active.">Configure</button>
             </div>
           </div>
 
@@ -1622,7 +1624,7 @@ function renderOnboardingScreen(container) {
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.75rem;">
               <span class="pill ${MOCK_DATA.integrations.jira.connected ? 'pill-healthy' : 'pill-neutral'}">${MOCK_DATA.integrations.jira.connected ? 'Connected' : 'Disconnected'}</span>
-              <button class="btn btn-sm btn-secondary" onclick="toggleIntegration('jira')">${MOCK_DATA.integrations.jira.connected ? 'Disconnect' : 'Connect'}</button>
+              <button class="btn btn-sm btn-secondary" data-rc-action="toggle-integration" data-rc-arg="jira">${MOCK_DATA.integrations.jira.connected ? 'Disconnect' : 'Connect'}</button>
             </div>
           </div>
 
@@ -1636,7 +1638,7 @@ function renderOnboardingScreen(container) {
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.75rem;">
               <span class="pill ${MOCK_DATA.integrations.slack.connected ? 'pill-healthy' : 'pill-neutral'}">${MOCK_DATA.integrations.slack.connected ? 'Connected' : 'Disconnected'}</span>
-              <button class="btn btn-sm btn-secondary" onclick="toggleIntegration('slack')">${MOCK_DATA.integrations.slack.connected ? 'Disconnect' : 'Connect'}</button>
+              <button class="btn btn-sm btn-secondary" data-rc-action="toggle-integration" data-rc-arg="slack">${MOCK_DATA.integrations.slack.connected ? 'Disconnect' : 'Connect'}</button>
             </div>
           </div>
 
@@ -1650,7 +1652,7 @@ function renderOnboardingScreen(container) {
             </div>
             <div style="display:flex; justify-content:space-between; align-items:center; margin-top:0.75rem;">
               <span class="pill ${MOCK_DATA.integrations.gcal.connected ? 'pill-healthy' : 'pill-neutral'}">${MOCK_DATA.integrations.gcal.connected ? 'Connected' : 'Disconnected'}</span>
-              <button class="btn btn-sm btn-secondary" onclick="toggleIntegration('gcal')">${MOCK_DATA.integrations.gcal.connected ? 'Disconnect' : 'Connect'}</button>
+              <button class="btn btn-sm btn-secondary" data-rc-action="toggle-integration" data-rc-arg="gcal">${MOCK_DATA.integrations.gcal.connected ? 'Disconnect' : 'Connect'}</button>
             </div>
           </div>
         </div>
@@ -1674,13 +1676,13 @@ function getOnboardingStepHtml(step) {
               <div class="mono muted" style="font-size:0.72rem;">app.github.com/apps/rollcall-telemetry</div>
             </div>
           </div>
-          <button class="btn btn-primary" onclick="showToast('GitHub App connected.')">
+          <button class="btn btn-primary" data-rc-action="toast" data-rc-arg="GitHub App connected.">
             <span class="pill pill-healthy" style="background:transparent; border:none; color:#FFF; padding:0;">✓ Installed & Active</span>
           </button>
         </div>
 
         <div style="display:flex; justify-content:flex-end; margin-top:1.5rem;">
-          <button class="btn btn-primary" onclick="goToOnboardingStep(2)">Proceed to Repositories &rarr;</button>
+          <button class="btn btn-primary" data-rc-action="onboarding-step" data-rc-arg="2">Proceed to Repositories &rarr;</button>
         </div>
       </div>
     `;
@@ -1704,8 +1706,8 @@ function getOnboardingStepHtml(step) {
         </div>
 
         <div style="display:flex; justify-content:space-between; margin-top:1.5rem;">
-          <button class="btn btn-secondary" onclick="goToOnboardingStep(1)">&larr; Back</button>
-          <button class="btn btn-primary" onclick="goToOnboardingStep(3)">Confirm & Assign Team &rarr;</button>
+          <button class="btn btn-secondary" data-rc-action="onboarding-step" data-rc-arg="1">&larr; Back</button>
+          <button class="btn btn-primary" data-rc-action="onboarding-step" data-rc-arg="3">Confirm & Assign Team &rarr;</button>
         </div>
       </div>
     `;
@@ -1734,8 +1736,8 @@ function getOnboardingStepHtml(step) {
         </div>
 
         <div style="display:flex; justify-content:space-between; margin-top:1.5rem;">
-          <button class="btn btn-secondary" onclick="goToOnboardingStep(2)">&larr; Back</button>
-          <button class="btn btn-primary" onclick="startDataIngestion()">Start 30-Day Historical Sync &rarr;</button>
+          <button class="btn btn-secondary" data-rc-action="onboarding-step" data-rc-arg="2">&larr; Back</button>
+          <button class="btn btn-primary" data-rc-action="start-ingestion">Start 30-Day Historical Sync &rarr;</button>
         </div>
       </div>
     `;
@@ -1755,7 +1757,7 @@ function getOnboardingStepHtml(step) {
         </div>
 
         <div style="display:flex; justify-content:flex-end;">
-          <button class="btn btn-primary" onclick="window.location.hash='#/dashboard'">
+          <button class="btn btn-primary" data-rc-action="nav" data-rc-hash="#/dashboard">
             Launch Sitrep Dashboard &rarr;
           </button>
         </div>
@@ -1842,7 +1844,7 @@ function renderDashboardScreen(container) {
           <div class="hero-deck-sub">${MOCK_DATA.workspace.name} · ${isAllRepos ? '2 repositories' : STATE.selectedScope} · Synced 14s ago</div>
         </div>
         <div class="hero-deck-actions">
-          <button class="btn btn-primary" onclick="openReportGeneratorModal()">Compose Sitrep</button>
+          <button class="btn btn-primary" data-rc-action="open-report-modal">Compose Sitrep</button>
         </div>
       </div>
 
@@ -1881,7 +1883,7 @@ function renderDashboardScreen(container) {
           <h2 class="card-title">Daily Standup Digest</h2>
           <span class="muted" style="font-size:0.75rem;">Auto-compiled from GitHub &amp; Jira activity · 09:30 UTC</span>
         </div>
-        <button class="btn btn-sm btn-secondary" onclick="copyStandupForSlack()">Copy for Slack</button>
+        <button class="btn btn-sm btn-secondary" data-rc-action="copy-standup">Copy for Slack</button>
       </div>
       <div class="standup-digest-grid">
         <div class="digest-col">
@@ -1890,7 +1892,7 @@ function renderDashboardScreen(container) {
             ${mergedPrs.slice(0, 3).map(p => `
               <li>
                 <span class="digest-text">${p.author.split(' ')[0]}: ${p.title}</span>
-                <button class="evidence-link" onclick="openPrDrawer(${p.id})">#${p.number}</button>
+                <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">#${p.number}</button>
               </li>
             `).join("") || '<li class="muted">No PRs merged in scope</li>'}
           </ul>
@@ -1901,7 +1903,7 @@ function renderDashboardScreen(container) {
             ${inProgressPrs.slice(0, 3).map(p => `
               <li>
                 <span class="digest-text">${p.author.split(' ')[0]}: ${p.title}</span>
-                <button class="evidence-link" onclick="openPrDrawer(${p.id})">#${p.number}</button>
+                <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">#${p.number}</button>
               </li>
             `).join("") || '<li class="muted">No active PRs</li>'}
           </ul>
@@ -1912,7 +1914,7 @@ function renderDashboardScreen(container) {
             ${blockerPrs.slice(0, 3).map(p => `
               <li>
                 <span class="digest-text">${p.ciStatus === 'failing' ? 'CI fail' : 'Stale 4d'}: ${p.title}</span>
-                <button class="evidence-link" onclick="openPrDrawer(${p.id})">#${p.number}</button>
+                <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">#${p.number}</button>
               </li>
             `).join("") || '<li class="muted">No open blockers</li>'}
           </ul>
@@ -2016,7 +2018,7 @@ function renderDashboardScreen(container) {
         </div>
         <div class="standup-header-actions">
           <span class="mono muted" style="font-size:0.75rem;">09:30 UTC</span>
-          <button class="btn btn-sm btn-secondary" onclick="openReportGeneratorModal()">Generate Sitrep</button>
+          <button class="btn btn-sm btn-secondary" data-rc-action="open-report-modal">Generate Sitrep</button>
         </div>
       </div>
 
@@ -2182,7 +2184,7 @@ function renderNeedsAttentionList() {
         <div class="attention-meta">
           <span>Rohan Das</span>
           <span class="mono">4 days</span>
-          <button class="btn-pill-action" onclick="openPrDrawer(142)">View PR #142 ↗</button>
+          <button class="btn-pill-action" data-rc-action="open-pr" data-rc-arg="142">View PR #142 ↗</button>
         </div>
       </div>
     `);
@@ -2201,7 +2203,7 @@ function renderNeedsAttentionList() {
         <div class="attention-meta">
           <span>Leo Zhang</span>
           <span class="mono">4 days</span>
-          <button class="btn-pill-action" onclick="openPrDrawer(152)">View PR #152 ↗</button>
+          <button class="btn-pill-action" data-rc-action="open-pr" data-rc-arg="152">View PR #152 ↗</button>
         </div>
       </div>
     `);
@@ -2220,7 +2222,7 @@ function renderNeedsAttentionList() {
         <div class="attention-meta">
           <span>Arjun Patel</span>
           <span class="mono">2h ago</span>
-          <button class="btn-pill-action" onclick="openPrDrawer(143)">View PR #143 ↗</button>
+          <button class="btn-pill-action" data-rc-action="open-pr" data-rc-arg="143">View PR #143 ↗</button>
         </div>
       </div>
     `);
@@ -2239,7 +2241,7 @@ function renderNeedsAttentionList() {
         <div class="attention-meta">
           <span>Elena Rostova</span>
           <span class="mono">Yesterday</span>
-          <button class="btn-pill-action" onclick="openPrDrawer(155)">View PR #155 ↗</button>
+          <button class="btn-pill-action" data-rc-action="open-pr" data-rc-arg="155">View PR #155 ↗</button>
         </div>
       </div>
     `);
@@ -2258,7 +2260,7 @@ function renderNeedsAttentionList() {
         <div class="attention-meta">
           <span>Vikram Rao</span>
           <span class="mono">2 days</span>
-          <button class="btn-pill-action" onclick="openTaskDrawer('ACM-204')">Inspect ACM-204 ↗</button>
+          <button class="btn-pill-action" data-rc-action="open-task" data-rc-arg="ACM-204">Inspect ACM-204 ↗</button>
         </div>
       </div>
     `);
@@ -2296,7 +2298,7 @@ function renderNeedsAttentionList() {
         <div class="attention-meta">
           <span>Vikram Rao</span>
           <span class="mono text-danger">Overdue 1d</span>
-          <button class="btn-pill-action" onclick="openTaskDrawer('ACM-201')">View Task ↗</button>
+          <button class="btn-pill-action" data-rc-action="open-task" data-rc-arg="ACM-201">View Task ↗</button>
         </div>
       </div>
     `);
@@ -2347,29 +2349,29 @@ function renderDevStandupSection(dev, repo) {
   const pendingItems = [];
 
   devPrs.filter(p => p.state === "Merged").forEach(p => {
-    doneItems.push(`Merged "${p.title}" <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>`);
+    doneItems.push(`Merged "${p.title}" <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>`);
   });
   devTasks.filter(t => t.status === "Done").forEach(t => {
-    doneItems.push(`Closed "${t.title}" <button class="evidence-link" onclick="openTaskDrawer('${t.key}')">${t.key}</button>`);
+    doneItems.push(`Closed "${t.title}" <button class="evidence-link" data-rc-action="open-task" data-rc-arg="${t.key}">${t.key}</button>`);
   });
 
   devPrs.filter(p => p.state === "Open" || p.state === "Draft").forEach(p => {
     const isProblem = p.ciStatus === "failing";
-    inProgressItems.push(`Working on "${p.title}" ${isProblem ? '<span class="flag-badge flag-failing">CI FAIL</span>' : ''} <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>`);
+    inProgressItems.push(`Working on "${p.title}" ${isProblem ? '<span class="flag-badge flag-failing">CI FAIL</span>' : ''} <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>`);
   });
   devTasks.filter(t => t.status === "In Progress").forEach(t => {
-    inProgressItems.push(`Task: ${t.title} <button class="evidence-link" onclick="openTaskDrawer('${t.key}')">${t.key}</button>`);
+    inProgressItems.push(`Task: ${t.title} <button class="evidence-link" data-rc-action="open-task" data-rc-arg="${t.key}">${t.key}</button>`);
   });
 
   devPrs.filter(p => p.state === "In Review" || p.state === "Changes Requested").forEach(p => {
-    pendingItems.push(`Awaiting review: "${p.title}" <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>`);
+    pendingItems.push(`Awaiting review: "${p.title}" <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>`);
   });
   devTasks.filter(t => t.status === "To Do" || t.status === "In Review").forEach(t => {
-    pendingItems.push(`Queued: ${t.title} <button class="evidence-link" onclick="openTaskDrawer('${t.key}')">${t.key}</button>`);
+    pendingItems.push(`Queued: ${t.title} <button class="evidence-link" data-rc-action="open-task" data-rc-arg="${t.key}">${t.key}</button>`);
   });
 
   crossReviews.forEach(p => {
-    doneItems.push(`Architectural review on PR #${p.number} (${p.author}) <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>`);
+    doneItems.push(`Architectural review on PR #${p.number} (${p.author}) <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>`);
   });
 
   if (dev.inactivityDays >= 3 && dev.primaryRepo === repo) {
@@ -2446,7 +2448,7 @@ function renderActivityFeedItems() {
         <div style="display:flex; align-items:center; gap:0.5rem; flex-shrink:0;">
           ${getRepoTagHtml(item.repo)}
           <span class="mono muted" style="font-size:0.72rem;">${item.time}</span>
-          ${item.prId ? `<button class="evidence-link" onclick="openPrDrawer(${item.prId})">PR #${item.prId}</button>` : ''}
+          ${item.prId ? `<button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${item.prId}">PR #${item.prId}</button>` : ''}
         </div>
       </div>
     `;
@@ -2487,8 +2489,8 @@ function renderPrsMergedBarChart() {
 
     return `
       <g class="velocity-bar-group"
-         onmouseenter="showVelocityTooltip(event, '${label}', ${x + barWidth / 2}, ${y})"
-         onmouseleave="hideVelocityTooltip()">
+         data-rc-hover-label="${label}" data-rc-hover-x="${x + barWidth / 2}" data-rc-hover-y="${y}"
+         data-rc-hover-out="1">
         <rect x="${x - 6}" y="20" width="${barWidth + 12}" height="145" fill="transparent" />
         <rect class="velocity-bar-rect" x="${x}" y="${y}" width="${barWidth}" height="${barH}" rx="4" fill="${fill}" />
         <text x="${x + barWidth / 2}" y="180" font-family="var(--font-mono)" font-size="10.5" fill="var(--text-subtle)" text-anchor="middle">${days[idx]}</text>
@@ -2652,7 +2654,7 @@ function renderTeamScreen(container) {
           : (nextTask ? `${nextTask.key}: ${nextTask.title}` : "No open queue");
 
         return `
-          <div class="team-card-modern" onclick="window.location.hash='#/developer?dev=${encodeURIComponent(dev.name)}'">
+          <div class="team-card-modern" data-rc-action="nav" data-rc-hash="#/developer?dev=${encodeURIComponent(dev.name)}">
             <div>
               <div class="team-card-top-row">
                 <div class="team-member-profile">
@@ -2790,7 +2792,7 @@ function renderDeveloperProfileScreen(container, devName) {
           </div>
         </div>
 
-        <button class="btn btn-primary" onclick="openReportGeneratorModal('${dev.name}')">
+        <button class="btn btn-primary" data-rc-action="open-report-modal" data-rc-arg="${dev.name}">
           Generate Sitrep
         </button>
       </div>
@@ -2799,10 +2801,10 @@ function renderDeveloperProfileScreen(container, devName) {
     <!-- Tabs Header with Local Repo Dropdown -->
     <div class="profile-tabs-header">
       <div class="profile-tabs-nav" id="profile-tabs">
-        <button class="tab-btn active" onclick="switchProfileTab('activity')">Activity Timeline (${devCommits.length + reviewsConducted.length})</button>
-        <button class="tab-btn" onclick="switchProfileTab('prs')">Pull Requests (${devPrs.length})</button>
-        <button class="tab-btn" onclick="switchProfileTab('tasks')">Jira Tasks (${devTasks.length})</button>
-        <button class="tab-btn" onclick="switchProfileTab('meetings')">Meetings (${devMeetings.length})</button>
+        <button class="tab-btn active" data-rc-action="profile-tab" data-rc-arg="activity">Activity Timeline (${devCommits.length + reviewsConducted.length})</button>
+        <button class="tab-btn" data-rc-action="profile-tab" data-rc-arg="prs">Pull Requests (${devPrs.length})</button>
+        <button class="tab-btn" data-rc-action="profile-tab" data-rc-arg="tasks">Jira Tasks (${devTasks.length})</button>
+        <button class="tab-btn" data-rc-action="profile-tab" data-rc-arg="meetings">Meetings (${devMeetings.length})</button>
       </div>
 
       <div style="display:flex; align-items:center; gap:0.5rem;">
@@ -2842,7 +2844,7 @@ function renderDeveloperProfileScreen(container, devName) {
                 Conducted architectural review and validated WebSocket backpressure mechanics.
               </p>
               <div style="margin-top:0.5rem;">
-                <button class="btn-pill-action" onclick="openPrDrawer(${pr.id})">Inspect PR #${pr.number} ↗</button>
+                <button class="btn-pill-action" data-rc-action="open-pr" data-rc-arg="${pr.id}">Inspect PR #${pr.number} ↗</button>
               </div>
             </div>
           </div>
@@ -2862,7 +2864,7 @@ function renderDeveloperProfileScreen(container, devName) {
               <div style="font-size:0.86rem; font-weight:600; margin-bottom:0.35rem;">${c.message}</div>
               <div style="display:flex; justify-content:space-between; align-items:center;">
                 <span class="pr-size-tag mono">${c.lines}</span>
-                ${c.linkedPr ? `<button class="evidence-link" onclick="openPrDrawer(${c.linkedPr})">Linked PR #${c.linkedPr} ↗</button>` : ''}
+                ${c.linkedPr ? `<button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${c.linkedPr}">Linked PR #${c.linkedPr} ↗</button>` : ''}
               </div>
             </div>
           </div>
@@ -2887,7 +2889,7 @@ function renderDeveloperProfileScreen(container, devName) {
           </thead>
           <tbody>
             ${devPrs.map(pr => `
-              <tr class="clickable-row" onclick="openPrDrawer(${pr.id})">
+              <tr class="clickable-row" data-rc-action="open-pr" data-rc-arg="${pr.id}">
                 <td>
                   <span class="mono" style="font-weight:700; color:var(--accent-blue);">#${pr.number}</span>
                   <span style="font-weight:600; margin-left:0.5rem;">${pr.title}</span>
@@ -2909,7 +2911,7 @@ function renderDeveloperProfileScreen(container, devName) {
     <div id="tab-content-tasks" class="profile-tab-pane" style="display:none;">
       <div style="display:grid; grid-template-columns:repeat(auto-fill, minmax(300px, 1fr)); gap:1rem;">
         ${devTasks.map(t => `
-          <div class="kanban-card" onclick="openTaskDrawer('${t.key}')">
+          <div class="kanban-card" data-rc-action="open-task" data-rc-arg="${t.key}">
             <div class="kanban-card-top">
               <span class="mono" style="font-weight:700; color:var(--accent-blue);">${t.key}</span>
               ${getRepoTagHtml(t.repo)}
@@ -2933,7 +2935,7 @@ function renderDeveloperProfileScreen(container, devName) {
               <div style="font-weight:600; font-size:0.88rem;">${m.title}</div>
               <div class="muted mono" style="font-size:0.74rem;">${m.dayFormatted} • ${m.time}</div>
             </div>
-            <a href="${m.link}" target="_blank" class="btn btn-sm btn-secondary">Join Call</a>
+            <a href="${m.link}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary">Join Call</a>
           </div>
         `).join("")}
       </div>
@@ -2995,11 +2997,11 @@ function renderPullRequestsScreen(container) {
       <div style="display:flex; align-items:center; gap:0.75rem; flex-wrap:wrap;">
         <!-- Card View vs Table View Toggle (Inspired by Image 1) -->
         <div class="view-switch-control">
-          <button class="view-switch-btn ${STATE.prViewMode === 'card' ? 'active' : ''}" onclick="togglePrView('card')">
+          <button class="view-switch-btn ${STATE.prViewMode === 'card' ? 'active' : ''}" data-rc-action="pr-view" data-rc-arg="card">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"></rect><rect x="14" y="3" width="7" height="7"></rect><rect x="14" y="14" width="7" height="7"></rect><rect x="3" y="14" width="7" height="7"></rect></svg>
             Card view
           </button>
-          <button class="view-switch-btn ${STATE.prViewMode === 'table' ? 'active' : ''}" onclick="togglePrView('table')">
+          <button class="view-switch-btn ${STATE.prViewMode === 'table' ? 'active' : ''}" data-rc-action="pr-view" data-rc-arg="table">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"></line><line x1="8" y1="12" x2="21" y2="12"></line><line x1="8" y1="18" x2="21" y2="18"></line><line x1="3" y1="6" x2="3.01" y2="6"></line><line x1="3" y1="12" x2="3.01" y2="12"></line><line x1="3" y1="18" x2="3.01" y2="18"></line></svg>
             Table view
           </button>
@@ -3016,7 +3018,7 @@ function renderPullRequestsScreen(container) {
     <!-- Filter Bar -->
     <div class="table-filter-bar">
       <div class="filter-group">
-        <input type="text" class="form-control" placeholder="Search title, #ID, or branch..." value="${STATE.prFilters.search}" oninput="applyPrFilter('search', this.value)" style="width:240px; border-radius:var(--radius-pill);">
+        <input type="text" class="form-control" placeholder="Search title, #ID, or branch..." value="${STATE.prFilters.search}" data-rc-input="pr-search" style="width:240px; border-radius:var(--radius-pill);">
         
         ${buildRcDropdown({
           id: "pr-filter-repo",
@@ -3068,7 +3070,7 @@ function renderPullRequestsScreen(container) {
           const isFailing = pr.ciStatus === "failing";
 
           return `
-            <div class="pr-card-modern" onclick="openPrDrawer(${pr.id})">
+            <div class="pr-card-modern" data-rc-action="open-pr" data-rc-arg="${pr.id}">
               <div>
                 <div class="pr-card-top">
                   <div class="pr-author-wrap">
@@ -3122,7 +3124,7 @@ function renderPullRequestsScreen(container) {
               </div>
 
               <!-- Prominent Dark Action Pill Button (Image 1 "Order details ↗" style) -->
-              <button class="btn-pill-action" onclick="event.stopPropagation(); openPrDrawer(${pr.id});">
+              <button class="btn-pill-action" data-rc-action="open-pr" data-rc-arg="${pr.id}" data-rc-stop="1">
                 Review PR #${pr.number} ↗
               </button>
             </div>
@@ -3154,7 +3156,7 @@ function renderPullRequestsScreen(container) {
               const isFailing = pr.ciStatus === "failing";
 
               return `
-                <tr class="clickable-row" onclick="openPrDrawer(${pr.id})">
+                <tr class="clickable-row" data-rc-action="open-pr" data-rc-arg="${pr.id}">
                   <td>
                     <div style="display:flex; align-items:center; gap:0.5rem;">
                       <span class="mono" style="font-weight:700; color:var(--accent-blue);">#${pr.number}</span>
@@ -3255,7 +3257,7 @@ function renderTasksBoardScreen(container) {
                 const dev = MOCK_DATA.developers.find(d => d.name === t.assignee);
 
                 return `
-                  <div class="kanban-card" onclick="openTaskDrawer('${t.key}')">
+                  <div class="kanban-card" data-rc-action="open-task" data-rc-arg="${t.key}">
                     <div class="kanban-card-top">
                       <span class="mono" style="font-weight:700; color:var(--accent-blue);">${t.key}</span>
                       ${getRepoTagHtml(t.repo)}
@@ -3279,7 +3281,7 @@ function renderTasksBoardScreen(container) {
 
                     ${linkedPr ? `
                       <div style="margin-bottom:0.6rem; font-size:0.72rem;">
-                        <span class="evidence-link" onclick="event.stopPropagation(); openPrDrawer(${linkedPr.id})">
+                        <span class="evidence-link" data-rc-action="open-pr" data-rc-arg="${linkedPr.id}" data-rc-stop="1">
                           PR #${linkedPr.number} • ${linkedPr.state} ↗
                         </span>
                       </div>
@@ -3381,7 +3383,7 @@ function renderCalendarScreen(container) {
                   ${m.attendees.map(a => `<span class="avatar-sm" style="width:22px; height:22px; font-size:0.65rem;">${a}</span>`).join('')}
                 </div>
               </div>
-              <a href="${m.link}" target="_blank" class="btn btn-sm btn-secondary" style="border-radius:var(--radius-pill);">
+              <a href="${m.link}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary" style="border-radius:var(--radius-pill);">
                 Join Meet ↗
               </a>
             </div>
@@ -3398,7 +3400,7 @@ function renderCalendarScreen(container) {
         <div style="margin-bottom:1.25rem;">
           <div class="mono muted" style="font-size:0.72rem; text-transform:uppercase; margin-bottom:0.5rem;">Assigned Tasks (${myTasks.length})</div>
           ${myTasks.length > 0 ? myTasks.map(t => `
-            <div style="background:var(--bg-card-subtle); border:1px solid var(--border); border-radius:var(--radius-md); padding:0.75rem 0.95rem; margin-bottom:0.5rem; cursor:pointer;" onclick="openTaskDrawer('${t.key}')">
+            <div style="background:var(--bg-card-subtle); border:1px solid var(--border); border-radius:var(--radius-md); padding:0.75rem 0.95rem; margin-bottom:0.5rem; cursor:pointer;" data-rc-action="open-task" data-rc-arg="${t.key}">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.2rem;">
                 <span class="mono" style="font-weight:700; color:var(--accent-blue); font-size:0.78rem;">${t.key}</span>
                 ${getRepoTagHtml(t.repo)}
@@ -3411,7 +3413,7 @@ function renderCalendarScreen(container) {
         <div>
           <div class="mono muted" style="font-size:0.72rem; text-transform:uppercase; margin-bottom:0.5rem;">Open Branches & PRs (${myPrs.length})</div>
           ${myPrs.length > 0 ? myPrs.map(p => `
-            <div style="background:var(--bg-card-subtle); border:1px solid var(--border); border-radius:var(--radius-md); padding:0.75rem 0.95rem; margin-bottom:0.5rem; cursor:pointer;" onclick="openPrDrawer(${p.id})">
+            <div style="background:var(--bg-card-subtle); border:1px solid var(--border); border-radius:var(--radius-md); padding:0.75rem 0.95rem; margin-bottom:0.5rem; cursor:pointer;" data-rc-action="open-pr" data-rc-arg="${p.id}">
               <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.2rem;">
                 <span class="mono" style="font-weight:700; color:var(--accent-blue); font-size:0.78rem;">#${p.number}</span>
                 ${getRepoTagHtml(p.repo)}
@@ -3441,7 +3443,7 @@ function renderReportsScreen(container) {
         <h2 style="font-size:1.35rem; font-weight:800; letter-spacing:-0.02em;">Sitrep Reports & Automated Digests</h2>
         <p class="muted" style="font-size:0.82rem;">Synthesized directly from GitHub pull requests, reviews, and Jira issue signals.</p>
       </div>
-      <button class="btn btn-primary" onclick="openReportGeneratorModal()">Compose Custom Sitrep</button>
+      <button class="btn btn-primary" data-rc-action="open-report-modal">Compose Custom Sitrep</button>
     </div>
 
     <!-- Quick Report History Chips -->
@@ -3449,7 +3451,7 @@ function renderReportsScreen(container) {
       <span class="mono muted" style="font-size:0.72rem; text-transform:uppercase;">Recent Generated Sitreps (Instant Reopen):</span>
       <div class="report-history-chips">
         ${MOCK_DATA.generatedReportHistory.map(h => `
-          <button class="history-chip" onclick="reopenReportFromHistory('${h.id}')">
+          <button class="history-chip" data-rc-action="reopen-report" data-rc-arg="${h.id}">
             <span>📄</span>
             <strong>${h.title}</strong>
             <span class="mono muted">(${h.createdAt})</span>
@@ -3512,15 +3514,15 @@ function renderReportsScreen(container) {
           <div style="display:flex; flex-direction:column; gap:0.75rem;">
             <label style="display:flex; align-items:center; justify-content:space-between; font-size:0.85rem; cursor:pointer;">
               <span>In-App Dashboard Banner</span>
-              <input type="checkbox" checked onchange="toggleChannel('dashboard', this.checked)">
+              <input type="checkbox" checked data-rc-change="toggle-channel" data-rc-arg="dashboard">
             </label>
             <label style="display:flex; align-items:center; justify-content:space-between; font-size:0.85rem; cursor:pointer;">
               <span>Daily Executive Email</span>
-              <input type="checkbox" checked onchange="toggleChannel('email', this.checked)">
+              <input type="checkbox" checked data-rc-change="toggle-channel" data-rc-arg="email">
             </label>
             <label style="display:flex; align-items:center; justify-content:space-between; font-size:0.85rem; cursor:pointer;">
               <span>Slack Broadcast (<strong>#platform-sitrep</strong>)</span>
-              <input type="checkbox" checked onchange="toggleChannel('slack', this.checked)">
+              <input type="checkbox" checked data-rc-change="toggle-channel" data-rc-arg="slack">
             </label>
           </div>
         </div>
@@ -3553,8 +3555,8 @@ function renderReportsScreen(container) {
               </div>
 
               <div style="display:flex; gap:0.5rem; margin-top:0.75rem;">
-                <button class="btn btn-sm btn-secondary" onclick="window.location.hash='#/dashboard'">Open RollCall</button>
-                <button class="btn btn-sm btn-secondary" onclick="openPrDrawer(142)">Review PR #142</button>
+                <button class="btn btn-sm btn-secondary" data-rc-action="nav" data-rc-hash="#/dashboard">Open RollCall</button>
+                <button class="btn btn-sm btn-secondary" data-rc-action="open-pr" data-rc-arg="142">Review PR #142</button>
               </div>
             </div>
           </div>
@@ -3619,7 +3621,7 @@ function renderGeneratedReportHtml(rep) {
           Scope: <strong>${rep.scope}</strong> • Window: <strong>${rep.range.toUpperCase()}</strong> • Generated: ${rep.timestamp}
         </div>
       </div>
-      <button class="btn btn-sm btn-secondary" onclick="showToast('Sitrep report copied to clipboard!')">Copy Report</button>
+      <button class="btn btn-sm btn-secondary" data-rc-action="toast" data-rc-arg="Sitrep report copied to clipboard!">Copy Report</button>
     </div>
 
     <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:0.75rem; background:var(--bg-card-subtle); border:1px solid var(--border-subtle); border-radius:var(--radius-md); padding:0.85rem; margin-bottom:1.25rem; text-align:center;">
@@ -3663,14 +3665,14 @@ function renderReportBody(rep) {
             ${devPrsInRepo.map(p => `
               <div style="margin-bottom:0.4rem; display:flex; justify-content:space-between; align-items:center;">
                 <span>• <strong>${p.state.toUpperCase()}</strong>: "${p.title}" <span class="mono muted">(${p.historySummary})</span></span>
-                <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>
+                <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>
               </div>
             `).join("")}
 
             ${reviewsInRepo.map(p => `
               <div style="margin-bottom:0.4rem; display:flex; justify-content:space-between; align-items:center;">
                 <span>• <strong class="text-blue">REVIEWED</strong>: PR #${p.number} authored by ${p.author}</span>
-                <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>
+                <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>
               </div>
             `).join("")}
 
@@ -3696,7 +3698,7 @@ function renderReportBody(rep) {
             ${devPrs.length > 0 ? devPrs.map(p => `
               <li>
                 <strong>${p.state}</strong>: ${p.title} <span class="mono muted">(${p.historySummary})</span>
-                <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>
+                <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>
               </li>
             `).join("") : '<li class="muted">No pull request activity recorded in window</li>'}
           </ul>
@@ -3722,7 +3724,7 @@ function renderReportBody(rep) {
                   ${devPrs.length > 0 ? devPrs.map(p => `
                     <div style="display:flex; justify-content:space-between; align-items:center;">
                       <span>${p.state}: "${p.title}"</span>
-                      <button class="evidence-link" onclick="openPrDrawer(${p.id})">PR #${p.number}</button>
+                      <button class="evidence-link" data-rc-action="open-pr" data-rc-arg="${p.id}">PR #${p.number}</button>
                     </div>
                   `).join("") : '<span class="muted">Focusing on code reviews & backlog</span>'}
                 </div>
@@ -3762,7 +3764,7 @@ function openReportGeneratorModal(preselectedPerson = "all") {
   box.innerHTML = `
     <div style="padding:1.5rem; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
       <h3 style="font-size:1.1rem; font-weight:700;">Sitrep Report Generator</h3>
-      <button class="drawer-close-btn" onclick="closeModal()">&times;</button>
+      <button class="drawer-close-btn" data-rc-action="close-modal">&times;</button>
     </div>
 
     <div style="padding:1.5rem;" id="modal-report-form">
@@ -3783,10 +3785,10 @@ function openReportGeneratorModal(preselectedPerson = "all") {
       <div style="margin-bottom:1.25rem;">
         <label style="display:block; font-size:0.75rem; color:var(--text-muted); margin-bottom:0.4rem; font-weight:600;">2. Date Range Presets</label>
         <div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:0.5rem;" id="range-selector">
-          <button type="button" class="btn btn-secondary active-range btn-primary" data-range="today" onclick="selectRange(this)">Today</button>
-          <button type="button" class="btn btn-secondary" data-range="yesterday" onclick="selectRange(this)">Yesterday</button>
-          <button type="button" class="btn btn-secondary" data-range="week" onclick="selectRange(this)">This Week</button>
-          <button type="button" class="btn btn-secondary" data-range="custom" onclick="selectRange(this)">Custom</button>
+          <button type="button" class="btn btn-secondary active-range btn-primary" data-range="today" data-rc-action="select-range">Today</button>
+          <button type="button" class="btn btn-secondary" data-range="yesterday" data-rc-action="select-range">Yesterday</button>
+          <button type="button" class="btn btn-secondary" data-range="week" data-rc-action="select-range">This Week</button>
+          <button type="button" class="btn btn-secondary" data-range="custom" data-rc-action="select-range">Custom</button>
         </div>
       </div>
 
@@ -3804,8 +3806,8 @@ function openReportGeneratorModal(preselectedPerson = "all") {
       </div>
 
       <div style="display:flex; justify-content:flex-end; gap:0.75rem;">
-        <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
-        <button class="btn btn-primary" onclick="executeSitrepGeneration()">
+        <button class="btn btn-secondary" data-rc-action="close-modal">Cancel</button>
+        <button class="btn btn-primary" data-rc-action="generate-sitrep">
           Run Telemetry Generator
         </button>
       </div>
@@ -3888,7 +3890,7 @@ function renderSettingsScreen(container) {
             <div class="settings-field-desc">Flag PRs with no reviewer comments or commits after N days (applied to each repo).</div>
           </div>
           <div style="display:flex; align-items:center; gap:0.5rem;">
-            <input type="number" class="form-control" style="width:70px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.stalePrDays}" min="1" max="14" onchange="MOCK_DATA.settings.stalePrDays = parseInt(this.value)">
+            <input type="number" class="form-control" style="width:70px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.stalePrDays}" min="1" max="14" data-rc-change="setting-int" data-rc-arg="stalePrDays">
             <span class="mono muted" style="font-size:0.8rem;">Days</span>
           </div>
         </div>
@@ -3899,7 +3901,7 @@ function renderSettingsScreen(container) {
             <div class="settings-field-desc">Warn when total diff lines (additions + deletions) exceed this value to prevent review bottlenecks.</div>
           </div>
           <div style="display:flex; align-items:center; gap:0.5rem;">
-            <input type="number" class="form-control" style="width:90px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.largePrLines}" step="100" min="200" onchange="MOCK_DATA.settings.largePrLines = parseInt(this.value)">
+            <input type="number" class="form-control" style="width:90px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.largePrLines}" step="100" min="200" data-rc-change="setting-int" data-rc-arg="largePrLines">
             <span class="mono muted" style="font-size:0.8rem;">Lines</span>
           </div>
         </div>
@@ -3910,7 +3912,7 @@ function renderSettingsScreen(container) {
             <div class="settings-field-desc">Flag when an engineer has no commits or PR interactions for N days (labeled strictly as "No GitHub activity").</div>
           </div>
           <div style="display:flex; align-items:center; gap:0.5rem;">
-            <input type="number" class="form-control" style="width:70px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.inactivityDays}" min="1" max="7" onchange="MOCK_DATA.settings.inactivityDays = parseInt(this.value)">
+            <input type="number" class="form-control" style="width:70px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.inactivityDays}" min="1" max="7" data-rc-change="setting-int" data-rc-arg="inactivityDays">
             <span class="mono muted" style="font-size:0.8rem;">Days</span>
           </div>
         </div>
@@ -3921,7 +3923,7 @@ function renderSettingsScreen(container) {
             <div class="settings-field-desc">Scheduled time when morning multi-repo digest is compiled for Slack and Email.</div>
           </div>
           <div style="display:flex; align-items:center; gap:0.5rem;">
-            <input type="text" class="form-control" style="width:110px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.sitrepTime}" onchange="MOCK_DATA.settings.sitrepTime = this.value">
+            <input type="text" class="form-control" style="width:110px; text-align:center; border-radius:var(--radius-pill);" value="${MOCK_DATA.settings.sitrepTime}" data-rc-change="setting-str" data-rc-arg="sitrepTime">
           </div>
         </div>
       </div>
@@ -3940,7 +3942,7 @@ function renderSettingsScreen(container) {
       </div>
 
       <div style="display:flex; justify-content:flex-end; margin-top:1.5rem;">
-        <button class="btn btn-primary" onclick="showToast('Threshold rules updated in memory.')">Save Threshold Rules</button>
+        <button class="btn btn-primary" data-rc-action="toast" data-rc-arg="Threshold rules updated in memory.">Save Threshold Rules</button>
       </div>
     </div>
   `;
@@ -4054,7 +4056,7 @@ function openPrDrawer(prId) {
         <div class="drawer-section-title">Linked Jira Ticket</div>
         <div style="display:flex; align-items:center; justify-content:space-between; background:var(--bg-card-subtle); border:1px solid var(--border); border-radius:var(--radius-sm); padding:0.75rem;">
           <span class="mono" style="font-weight:700; color:var(--accent-blue);">${pr.linkedTask}</span>
-          <button class="btn btn-sm btn-secondary" onclick="openTaskDrawer('${pr.linkedTask}')">Open Ticket &rarr;</button>
+          <button class="btn btn-sm btn-secondary" data-rc-action="open-task" data-rc-arg="${pr.linkedTask}">Open Ticket &rarr;</button>
         </div>
       </div>
     ` : ''}
@@ -4151,7 +4153,7 @@ function openTaskDrawer(taskKey) {
             <div style="font-weight:600; font-size:0.85rem;">#${linkedPr.number} • ${linkedPr.title}</div>
             <div class="mono muted" style="font-size:0.72rem;">State: ${linkedPr.state} • Repo: ${linkedPr.repo}</div>
           </div>
-          <button class="btn btn-sm btn-secondary" onclick="openPrDrawer(${linkedPr.id})">Open PR &rarr;</button>
+          <button class="btn btn-sm btn-secondary" data-rc-action="open-pr" data-rc-arg="${linkedPr.id}">Open PR &rarr;</button>
         </div>
       </div>
     ` : ''}
@@ -4274,7 +4276,7 @@ function handleGlobalSearch(query) {
   if (matchingPrs.length > 0) {
     html += `<div class="search-result-category">Pull Requests</div>`;
     html += matchingPrs.map(pr => `
-      <div class="search-result-item" onclick="openPrDrawer(${pr.id}); closeSearchDropdown();">
+      <div class="search-result-item" data-rc-action="open-pr-search" data-rc-arg="${pr.id}">
         <div class="search-result-left">
           <span class="mono text-blue font-bold">#${pr.number}</span>
           <span class="search-result-title">${pr.title}</span>
@@ -4290,7 +4292,7 @@ function handleGlobalSearch(query) {
   if (matchingTasks.length > 0) {
     html += `<div class="search-result-category">Jira Tasks</div>`;
     html += matchingTasks.map(t => `
-      <div class="search-result-item" onclick="openTaskDrawer('${t.key}'); closeSearchDropdown();">
+      <div class="search-result-item" data-rc-action="open-task-search" data-rc-arg="${t.key}">
         <div class="search-result-left">
           <span class="mono text-blue font-bold">${t.key}</span>
           <span class="search-result-title">${t.title}</span>
@@ -4303,7 +4305,7 @@ function handleGlobalSearch(query) {
   if (matchingDevs.length > 0) {
     html += `<div class="search-result-category">Team Members</div>`;
     html += matchingDevs.map(d => `
-      <div class="search-result-item" onclick="window.location.hash='#/developer?dev=${encodeURIComponent(d.name)}'; closeSearchDropdown();">
+      <div class="search-result-item" data-rc-action="nav-search" data-rc-hash="#/developer?dev=${encodeURIComponent(d.name)}">
         <div class="search-result-left">
           <div class="avatar-sm" style="width:24px; height:24px; font-size:0.65rem; background:${d.avatarColor}; color:#FFF;">
             ${d.initials}
@@ -4347,13 +4349,123 @@ function initSearchAndShortcuts() {
   });
 }
 
+function initDemoDelegation() {
+  document.addEventListener("click", (e) => {
+    const el = e.target.closest("[data-rc-action]");
+    if (!el) return;
+    if (el.getAttribute("data-rc-stop") === "1") e.stopPropagation();
+    const action = el.getAttribute("data-rc-action");
+    const arg = el.getAttribute("data-rc-arg");
+    switch (action) {
+      case "dropdown-select": rcDropdownSelect(el.getAttribute("data-rc-id"), el); break;
+      case "dropdown-toggle": rcToggleDropdown(el.getAttribute("data-rc-id")); break;
+      case "nav": window.location.hash = el.getAttribute("data-rc-hash"); break;
+      case "login-role":
+        switchRole(el.getAttribute("data-rc-role"));
+        window.location.hash = el.getAttribute("data-rc-hash");
+        break;
+      case "onboarding-step": goToOnboardingStep(Number(arg)); break;
+      case "toggle-integration": toggleIntegration(arg); break;
+      case "toast": showToast(arg); break;
+      case "start-ingestion": startDataIngestion(); break;
+      case "open-report-modal": arg ? openReportGeneratorModal(arg) : openReportGeneratorModal(); break;
+      case "copy-standup": copyStandupForSlack(); break;
+      case "open-pr": openPrDrawer(Number(arg)); break;
+      case "open-task": openTaskDrawer(arg); break;
+      case "profile-tab": switchProfileTab(arg); break;
+      case "pr-view": togglePrView(arg); break;
+      case "reopen-report": reopenReportFromHistory(arg); break;
+      case "close-modal": closeModal(); break;
+      case "select-range": selectRange(el); break;
+      case "generate-sitrep": executeSitrepGeneration(); break;
+      case "open-pr-search": openPrDrawer(Number(arg)); closeSearchDropdown(); break;
+      case "open-task-search": openTaskDrawer(arg); closeSearchDropdown(); break;
+      case "nav-search": window.location.hash = el.getAttribute("data-rc-hash"); closeSearchDropdown(); break;
+      default: break;
+    }
+  });
+
+  document.addEventListener("submit", (e) => {
+    const form = e.target.closest("[data-rc-submit]");
+    if (!form) return;
+    if (form.getAttribute("data-rc-submit") === "nav-dashboard") {
+      e.preventDefault();
+      window.location.hash = "#/dashboard";
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    const el = e.target.closest("[data-rc-input]");
+    if (!el) return;
+    if (el.getAttribute("data-rc-input") === "pr-search") {
+      applyPrFilter("search", el.value);
+    }
+  });
+
+  document.addEventListener("change", (e) => {
+    const el = e.target.closest("[data-rc-change]");
+    if (!el) return;
+    const action = el.getAttribute("data-rc-change");
+    const arg = el.getAttribute("data-rc-arg");
+    if (action === "toggle-channel") toggleChannel(arg, el.checked);
+    else if (action === "setting-int") MOCK_DATA.settings[arg] = parseInt(el.value, 10);
+    else if (action === "setting-str") MOCK_DATA.settings[arg] = el.value;
+  });
+
+  document.addEventListener("mouseover", (e) => {
+    const el = e.target.closest("[data-rc-hover-label]");
+    if (!el) return;
+    showVelocityTooltip(
+      e,
+      el.getAttribute("data-rc-hover-label"),
+      Number(el.getAttribute("data-rc-hover-x")),
+      Number(el.getAttribute("data-rc-hover-y"))
+    );
+  });
+
+  document.addEventListener("mouseout", (e) => {
+    const el = e.target.closest("[data-rc-hover-out]");
+    if (el) hideVelocityTooltip();
+  });
+}
+
 window.addEventListener("DOMContentLoaded", () => {
+  const isDemo = new URLSearchParams(window.location.search).get("demo") === "1";
+  initThemeAndClock();
+  initSearchAndShortcuts();
+
+  if (!isDemo) {
+    const liveApp = createLiveApp();
+    liveApp.bootstrap();
+    return;
+  }
+
+  initDemoDelegation();
+  const globalSearchInput = document.getElementById("global-search-input");
+  if (globalSearchInput) {
+    globalSearchInput.addEventListener("input", () => handleGlobalSearch(globalSearchInput.value));
+  }
+
+  const demoBadge = document.getElementById("demo-data-badge");
+  if (demoBadge) demoBadge.style.display = "inline-flex";
+  const brandSub = document.getElementById("brand-sub");
+  if (brandSub) brandSub.textContent = "Demo data";
+  const footerNote = document.getElementById("footer-mode-note");
+  if (footerNote) footerNote.textContent = "Demo mode — showing mock data.";
+  const logoutBtn = document.getElementById("logout-btn");
+  if (logoutBtn) {
+    logoutBtn.addEventListener("click", () => {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("demo");
+      url.hash = "#/login";
+      window.location.href = url.toString();
+    });
+  }
+
   renderSidebarNav();
   updateUserDisplay();
   initRoleSwitcher();
   initScopeSwitcher();
-  initThemeAndClock();
   initDrawersAndModals();
-  initSearchAndShortcuts();
   initRouter();
 });

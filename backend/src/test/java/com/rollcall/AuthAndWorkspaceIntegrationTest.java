@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -451,7 +452,27 @@ class AuthAndWorkspaceIntegrationTest {
                                 {"role": "DEVELOPER"}
                                 """))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.acceptUrl").value(org.hamcrest.Matchers.startsWith("https://rollcall.example.com/api/invites/accept?token=")));
+                .andExpect(jsonPath("$.acceptUrl").value(org.hamcrest.Matchers.startsWith("https://rollcall.example.com/#/invite/")));
+    }
+
+    @Test
+    void oauthAuthorizationRedirectUriUsesConfiguredAppBaseUrlRegardlessOfHostHeaders() throws Exception {
+        mockMvc.perform(get("/oauth2/authorization/github")
+                        .header("Host", "evil.attacker.test")
+                        .header("X-Forwarded-Host", "evil.forwarded.test")
+                        .header("X-Forwarded-Proto", "http"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", org.hamcrest.Matchers.containsString(
+                        "redirect_uri=https://rollcall.example.com/login/oauth2/code/github"
+                )));
+    }
+
+    @Test
+    void oauthLoginFailureRedirectsToAppBaseUrlWithFixedErrorCode() throws Exception {
+        mockMvc.perform(get("/login/oauth2/code/github")
+                        .queryParam("error", "access_denied"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "https://rollcall.example.com/#/login?error=login_failed"));
     }
 
     @Test
