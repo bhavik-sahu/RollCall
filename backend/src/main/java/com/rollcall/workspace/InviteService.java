@@ -4,6 +4,8 @@ import com.rollcall.auth.CurrentUserService;
 import com.rollcall.auth.RollCallPrincipal;
 import com.rollcall.common.ConflictException;
 import com.rollcall.common.ResourceNotFoundException;
+import com.rollcall.member.Member;
+import com.rollcall.member.MemberRepository;
 import com.rollcall.workspace.WorkspaceDtos.AcceptInviteResponse;
 import com.rollcall.workspace.WorkspaceDtos.CreateInviteRequest;
 import com.rollcall.workspace.WorkspaceDtos.InviteCreatedResponse;
@@ -11,7 +13,10 @@ import com.rollcall.workspace.WorkspaceDtos.InviteSummaryResponse;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
@@ -21,10 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
 public class InviteService {
 
     private static final Duration INVITE_TTL = Duration.ofDays(7);
+    private static final Pattern GITHUB_LOGIN_PATTERN =
+            Pattern.compile("^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$");
 
     private final InviteRepository inviteRepository;
     private final WorkspaceRepository workspaceRepository;
     private final WorkspaceMemberRepository workspaceMemberRepository;
+    private final MemberRepository memberRepository;
     private final CurrentUserService currentUserService;
     private final String appBaseUrl;
 
@@ -32,12 +40,14 @@ public class InviteService {
             InviteRepository inviteRepository,
             WorkspaceRepository workspaceRepository,
             WorkspaceMemberRepository workspaceMemberRepository,
+            MemberRepository memberRepository,
             CurrentUserService currentUserService,
             @Value("${app.base-url}") String appBaseUrl
     ) {
         this.inviteRepository = inviteRepository;
         this.workspaceRepository = workspaceRepository;
         this.workspaceMemberRepository = workspaceMemberRepository;
+        this.memberRepository = memberRepository;
         this.currentUserService = currentUserService;
         this.appBaseUrl = normalizeBaseUrl(appBaseUrl);
     }
@@ -59,15 +69,15 @@ public class InviteService {
 
         String rawToken = TokenHashing.generateUrlSafeToken();
         String tokenHash = TokenHashing.sha256Hex(rawToken);
-        String normalizedLogin = (request.githubLogin() != null && !request.githubLogin().isBlank())
-                ? request.githubLogin().trim()
-                : null;
+        String normalizedLogin = normalizeAndValidateGithubLogin(request.githubLogin());
+        String normalizedLabel = normalizeAndValidateLabel(request.label());
 
         Invite invite = new Invite(
                 UUID.randomUUID(),
                 workspaceId,
                 request.role(),
                 normalizedLogin,
+                normalizedLabel,
                 tokenHash,
                 creatorId,
                 expiresAt,
@@ -82,28 +92,82 @@ public class InviteService {
                 invite.getWorkspaceId(),
                 invite.getRole(),
                 invite.getGithubLogin(),
+                invite.getLabel(),
                 invite.getExpiresAt(),
                 rawToken,
                 acceptUrl
         );
     }
 
+    private static String normalizeAndValidateGithubLogin(String rawLogin) {
+        if (rawLogin == null || rawLogin.isBlank()) {
+            return null;
+        }
+        String trimmed = rawLogin.trim();
+        if (trimmed.startsWith("@")) {
+            trimmed = trimmed.substring(1).trim();
+        }
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (!GITHUB_LOGIN_PATTERN.matcher(trimmed).matches()) {
+            throw new IllegalArgumentException(
+                    "GitHub username must be 1-39 alphanumeric characters or single hyphens, and cannot start or end with a hyphen"
+            );
+        }
+        return trimmed;
+    }
+
+    private static String normalizeAndValidateLabel(String rawLabel) {
+        if (rawLabel == null) {
+            return null;
+        }
+        String trimmed = rawLabel.trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        if (trimmed.length() > 60) {
+            throw new IllegalArgumentException("Invite label must be at most 60 characters");
+        }
+        for (int i = 0; i < trimmed.length(); i++) {
+            if (Character.isISOControl(trimmed.charAt(i))) {
+                throw new IllegalArgumentException("Invite label must not contain control characters");
+            }
+        }
+        return trimmed;
+    }
+
     @Transactional(readOnly = true)
     @PreAuthorize("@workspaceAccess.hasRole(#workspaceId, 'PM')")
     public List<InviteSummaryResponse> listPendingInvites(UUID workspaceId) {
-        return inviteRepository
+        List<Invite> pending = inviteRepository
                 .findAllByWorkspaceIdAndAcceptedAtIsNullAndRevokedAtIsNullAndExpiresAtAfterOrderByCreatedAtDesc(
                         workspaceId,
                         Instant.now()
-                )
-                .stream()
+                );
+        List<UUID> creatorIds = pending.stream()
+                .map(Invite::getCreatedBy)
+                .distinct()
+                .toList();
+        Map<UUID, String> creatorNames = creatorIds.isEmpty()
+                ? Map.of()
+                : memberRepository.findAllById(creatorIds).stream()
+                        .collect(Collectors.toMap(
+                                Member::getId,
+                                m -> (m.getDisplayName() != null && !m.getDisplayName().isBlank())
+                                        ? m.getDisplayName()
+                                        : "PM"
+                        ));
+        return pending.stream()
                 .map(inv -> new InviteSummaryResponse(
                         inv.getId(),
                         inv.getWorkspaceId(),
                         inv.getRole(),
                         inv.getGithubLogin(),
+                        inv.getLabel(),
                         inv.getExpiresAt(),
-                        inv.getCreatedAt()
+                        inv.getCreatedAt(),
+                        creatorNames.getOrDefault(inv.getCreatedBy(), "PM")
                 ))
                 .toList();
     }

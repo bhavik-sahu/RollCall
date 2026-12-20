@@ -653,4 +653,78 @@ class AuthAndWorkspaceIntegrationTest {
                         .content("{\"token\":\"" + token + "\"}"))
                 .andExpect(status().isOk());
     }
+
+    @Test
+    void inviteLabelAndGithubLoginValidationAndListResponse() throws Exception {
+        RollCallPrincipal pm = createOrUpdateGithubUser("90051", "invite-label-pm", "Invite Label PM");
+        RollCallPrincipal dev = createOrUpdateGithubUser("90052", "sara-dev1", "Sara Dev");
+        UUID workspaceId = createWorkspaceAs(pm, "Invite Label Workspace");
+
+        // 1. Valid label (trimmed) + @-prefixed githubLogin normalized
+        MvcResult created = mockMvc.perform(post("/api/workspaces/{id}/invites", workspaceId)
+                        .with(oauth2Login().oauth2User(pm))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "role": "DEVELOPER",
+                                  "githubLogin": "  @Sara-Dev1  ",
+                                  "label": "  Backend Contractor  "
+                                }
+                                """))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.githubLogin").value("Sara-Dev1"))
+                .andExpect(jsonPath("$.label").value("Backend Contractor"))
+                .andReturn();
+
+        String rawToken = objectMapper.readTree(created.getResponse().getContentAsString()).get("token").asText();
+
+        // 2. GET /invites returns label, normalized githubLogin, createdBy display name, and NEVER token or hash
+        String listJson = mockMvc.perform(get("/api/workspaces/{id}/invites", workspaceId)
+                        .with(oauth2Login().oauth2User(pm)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].label").value("Backend Contractor"))
+                .andExpect(jsonPath("$[0].githubLogin").value("Sara-Dev1"))
+                .andExpect(jsonPath("$[0].createdBy").value("Invite Label PM"))
+                .andExpect(jsonPath("$[0].token").doesNotExist())
+                .andExpect(jsonPath("$[0].tokenHash").doesNotExist())
+                .andReturn().getResponse().getContentAsString();
+        assertThat(listJson).doesNotContain(rawToken);
+        assertThat(listJson).doesNotContain("@");
+
+        // 3. Label > 60 chars rejected with 400
+        String tooLongLabel = "a".repeat(61);
+        mockMvc.perform(post("/api/workspaces/{id}/invites", workspaceId)
+                        .with(oauth2Login().oauth2User(pm))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"DEVELOPER\",\"label\":\"" + tooLongLabel + "\"}"))
+                .andExpect(status().isBadRequest());
+
+        // 4. Label with control characters rejected with 400
+        mockMvc.perform(post("/api/workspaces/{id}/invites", workspaceId)
+                        .with(oauth2Login().oauth2User(pm))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"role\":\"DEVELOPER\",\"label\":\"Line1\\nLine2\"}"))
+                .andExpect(status().isBadRequest());
+
+        // 5. Invalid GitHub usernames rejected with 400
+        for (String badLogin : List.of("-leading", "trailing-", "double--hyphen", "a".repeat(40), "has space")) {
+            mockMvc.perform(post("/api/workspaces/{id}/invites", workspaceId)
+                            .with(oauth2Login().oauth2User(pm))
+                            .with(csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"role\":\"DEVELOPER\",\"githubLogin\":\"" + badLogin + "\"}"))
+                    .andExpect(status().isBadRequest());
+        }
+
+        // 6. Case-insensitive accept succeeds for Sara-Dev1 -> sara-dev1
+        mockMvc.perform(post("/api/invites/accept")
+                        .with(oauth2Login().oauth2User(dev))
+                        .with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\":\"" + rawToken + "\"}"))
+                .andExpect(status().isOk());
+    }
 }

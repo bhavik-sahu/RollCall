@@ -128,4 +128,10 @@
 - **Decision:** Converted all 93 inline `on*` handlers in `app.js` to `data-rc-*` attributes handled by a single delegated listener so both live and `?demo=1` modes run under `script-src 'self'` without `'unsafe-inline'`.
 - **Why:** Eliminates inline script execution surface across the entire app while preserving the existing demo prototype UI.
 
+## M7.2 Decisions
+
+### 1. Identifiable Pending Invites & GitHub Username Normalization
+- **Decision:** Added nullable `invite.label` (plain text, 1–60 chars, no control characters) in Flyway `V8__invite_label.sql`, normalized/validated `githubLogin` on invite creation (strip leading `@`, 1–39 GitHub username chars), and returned `createdBy` display name (never email, token, or hash) on `GET /api/workspaces/{id}/invites`.
+- **Why:** Makes pending invites easy for PMs to distinguish and revoke without exposing raw tokens, hashes, or email addresses.
+
 

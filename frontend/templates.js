@@ -505,3 +505,76 @@ export function renderReviewsHtml(items = []) {
     </div>
   `;
 }
+
+export function renderPendingInvitesHtml(inviteList = [], nowMs = Date.now()) {
+  if (!inviteList.length) {
+    return `<div class="muted">No pending invites.</div>`;
+  }
+  return inviteList.map((inv) => {
+    const primary = inv.label
+      ? inv.label
+      : (inv.githubLogin ? `@${inv.githubLogin}` : "Workspace Invite");
+    const expiresMs = inv.expiresAt ? Date.parse(inv.expiresAt) : NaN;
+    const isExpired = Number.isFinite(expiresMs) && expiresMs <= nowMs;
+    const daysLeft = Number.isFinite(expiresMs) && !isExpired
+      ? Math.max(0, Math.ceil((expiresMs - nowMs) / 86_400_000))
+      : 0;
+    const createdDate = inv.createdAt ? String(inv.createdAt).slice(0, 10) : "";
+
+    return `
+      <div class="settings-field-row">
+        <div>
+          <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+            <strong>${escapeHtml(primary)}</strong>
+            <span class="pill pill-neutral">${escapeHtml(inv.role)}</span>
+            ${inv.githubLogin
+              ? `<span class="pill pill-info">Restricted to @${escapeHtml(inv.githubLogin)}</span>`
+              : `<span class="pill pill-warning">Open link</span>`}
+            ${isExpired ? `<span class="pill pill-danger">Expired</span>` : ""}
+          </div>
+          <div class="settings-field-desc">
+            ${createdDate ? `Created ${escapeHtml(createdDate)}` : ""}
+            ${inv.createdBy ? ` • by ${escapeHtml(inv.createdBy)}` : ""}
+            ${!isExpired && Number.isFinite(expiresMs) ? ` • Expires in ${escapeHtml(daysLeft)} day${daysLeft === 1 ? "" : "s"}` : ""}
+          </div>
+        </div>
+        <button type="button" class="btn btn-secondary revoke-invite-btn" data-invite-id="${escapeHtml(inv.id)}">Revoke</button>
+      </div>
+    `;
+  }).join("");
+}
+
+export function renderMembersListHtml(memberList = [], { pm = false } = {}) {
+  if (!memberList.length) {
+    return `<div class="muted">No members in this workspace.</div>`;
+  }
+  return memberList.map((m) => {
+    const avatar = safeAvatarUrl(m.avatarUrl);
+    const initials = (m.displayName || m.githubLogin || "?").slice(0, 2).toUpperCase();
+    const joinedDate = m.joinedAt ? String(m.joinedAt).slice(0, 10) : "";
+    return `
+      <div class="settings-field-row">
+        <div style="display:flex;align-items:center;gap:0.75rem;">
+          <div class="avatar-sm">${avatar ? `<img src="${escapeHtml(avatar)}" alt="" style="width:100%;height:100%;border-radius:inherit;object-fit:cover;">` : escapeHtml(initials)}</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+              <strong>${escapeHtml(m.displayName || m.githubLogin || "Member")}</strong>
+              ${m.githubLogin ? `<span class="mono muted">@${escapeHtml(m.githubLogin)}</span>` : ""}
+              <span class="pill pill-neutral">${escapeHtml(m.role)}</span>
+            </div>
+            ${joinedDate ? `<div class="settings-field-desc">Joined ${escapeHtml(joinedDate)}</div>` : ""}
+          </div>
+        </div>
+        ${pm ? `
+          <div style="display:flex;align-items:center;gap:0.5rem;">
+            <select class="form-control member-role-select" data-member-id="${escapeHtml(m.memberId)}" aria-label="Change role">
+              <option value="PM" ${m.role === "PM" ? "selected" : ""}>PM</option>
+              <option value="DEVELOPER" ${m.role === "DEVELOPER" ? "selected" : ""}>DEVELOPER</option>
+            </select>
+            <button type="button" class="btn btn-secondary remove-member-btn" data-member-id="${escapeHtml(m.memberId)}">Remove</button>
+          </div>
+        ` : ""}
+      </div>
+    `;
+  }).join("");
+}

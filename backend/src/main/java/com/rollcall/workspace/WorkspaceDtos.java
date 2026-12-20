@@ -47,8 +47,13 @@ public final class WorkspaceDtos {
             @NotNull(message = "Role is required")
             WorkspaceRole role,
             @Size(max = 100, message = "GitHub login must be at most 100 characters")
-            String githubLogin
+            String githubLogin,
+            @Size(max = 200, message = "Label must be at most 200 characters")
+            String label
     ) {
+        public CreateInviteRequest(WorkspaceRole role, String githubLogin) {
+            this(role, githubLogin, null);
+        }
     }
 
     public record InviteCreatedResponse(
@@ -56,6 +61,7 @@ public final class WorkspaceDtos {
             UUID workspaceId,
             WorkspaceRole role,
             String githubLogin,
+            String label,
             Instant expiresAt,
             String token,
             String acceptUrl
@@ -67,8 +73,10 @@ public final class WorkspaceDtos {
             UUID workspaceId,
             WorkspaceRole role,
             String githubLogin,
+            String label,
             Instant expiresAt,
-            Instant createdAt
+            Instant createdAt,
+            String createdBy
     ) {
     }
 

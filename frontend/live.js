@@ -14,7 +14,9 @@ import {
   renderTeamGridHtml,
   renderPrRowsHtml,
   renderPrDrawerHtml,
-  renderReviewsHtml
+  renderReviewsHtml,
+  renderPendingInvitesHtml,
+  renderMembersListHtml
 } from "./templates.js";
 
 export {
@@ -30,7 +32,9 @@ export {
   renderTeamGridHtml,
   renderPrRowsHtml,
   renderPrDrawerHtml,
-  renderReviewsHtml
+  renderReviewsHtml,
+  renderPendingInvitesHtml,
+  renderMembersListHtml
 };
 
 const SESSION_WORKSPACE_KEY = "rollcall_selected_workspace_id";
@@ -1038,29 +1042,32 @@ export function createLiveApp() {
 
         <div class="card" style="padding:1.25rem;">
           <h3>Members &amp; Invites</h3>
-          ${memberList.map((m) => `
-            <div class="settings-field-row">
-              <div><strong>${escapeHtml(m.displayName || m.githubLogin)}</strong> (@${escapeHtml(m.githubLogin || "")}) — ${escapeHtml(m.role)}</div>
-            </div>
-          `).join("")}
+          <div id="members-list-mount">
+            ${renderMembersListHtml(memberList, { pm: isPm() })}
+          </div>
+          <div id="member-action-error" class="state-card-sub" style="color:var(--red);margin-top:0.5rem;"></div>
 
-          <form id="create-invite-form" style="display:flex;gap:0.5rem;margin-top:1rem;flex-wrap:wrap;">
-            <select id="invite-role" class="form-control">
-              <option value="DEVELOPER">DEVELOPER</option>
-              <option value="PM">PM</option>
-            </select>
-            <input type="text" id="invite-login" class="form-control" placeholder="GitHub login (optional)">
-            <button type="submit" class="btn btn-primary">Create Invite</button>
+          <h4 style="margin-top:1.5rem;margin-bottom:0.5rem;">Create Invite</h4>
+          <form id="create-invite-form" style="display:flex;flex-direction:column;gap:0.65rem;max-width:520px;">
+            <div>
+              <input type="text" id="invite-login" class="form-control" style="width:100%;" placeholder="GitHub username (strongly recommended, e.g. octocat)">
+              <div class="settings-field-desc">Only this GitHub account can accept the invite</div>
+            </div>
+            <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+              <input type="text" id="invite-label" class="form-control" style="flex:1;" maxlength="60" placeholder="Name or note (optional, max 60 chars)">
+              <select id="invite-role" class="form-control">
+                <option value="DEVELOPER">DEVELOPER</option>
+                <option value="PM">PM</option>
+              </select>
+              <button type="submit" class="btn btn-primary">Create Invite</button>
+            </div>
+            <div id="invite-form-error" class="state-card-sub" style="color:var(--red);"></div>
           </form>
           <div id="created-invite-box"></div>
 
-          <div style="margin-top:1rem;">
-            ${inviteList.map((inv) => `
-              <div class="settings-field-row">
-                <div>Invite (${escapeHtml(inv.role)}) ${inv.githubLogin ? `for @${escapeHtml(inv.githubLogin)}` : "(any login)"}</div>
-                <button type="button" class="btn btn-secondary revoke-invite-btn" data-invite-id="${escapeHtml(inv.id)}">Revoke</button>
-              </div>
-            `).join("")}
+          <h4 style="margin-top:1.5rem;margin-bottom:0.5rem;">Pending Invites</h4>
+          <div id="pending-invites-mount">
+            ${renderPendingInvitesHtml(inviteList)}
           </div>
         </div>
       `;
@@ -1090,28 +1097,87 @@ export function createLiveApp() {
 
       container.querySelector("#create-invite-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const errEl = container.querySelector("#invite-form-error");
+        errEl.textContent = "";
         const role = container.querySelector("#invite-role").value;
         const githubLogin = container.querySelector("#invite-login").value.trim() || null;
-        const created = await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/invites`, { role, githubLogin });
-        const box = container.querySelector("#created-invite-box");
-        box.innerHTML = `
-          <div class="invite-link-box">
-            <input type="text" readonly value="${escapeHtml(created.acceptUrl)}" id="invite-accept-url-input">
-            <button type="button" class="btn btn-secondary" id="copy-invite-btn">Copy</button>
-          </div>
-        `;
-        box.querySelector("#copy-invite-btn")?.addEventListener("click", () => {
-          navigator.clipboard?.writeText(created.acceptUrl);
-          showToast("Invite link copied");
+        const label = container.querySelector("#invite-label").value.trim() || null;
+        if (!githubLogin && !window.confirm("Anyone with this link can join. Continue?")) {
+          return;
+        }
+        try {
+          const created = await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/invites`, { role, githubLogin, label });
+          const recipient = created.label || (created.githubLogin ? `@${created.githubLogin}` : "the recipient");
+          const box = container.querySelector("#created-invite-box");
+          box.innerHTML = `
+            <div class="settings-field-desc" style="margin-top:0.5rem;">Share this only with ${escapeHtml(recipient)}</div>
+            <div class="invite-link-box">
+              <input type="text" readonly value="${escapeHtml(created.acceptUrl)}" id="invite-accept-url-input">
+              <button type="button" class="btn btn-secondary" id="copy-invite-btn">Copy</button>
+            </div>
+          `;
+          box.querySelector("#copy-invite-btn")?.addEventListener("click", () => {
+            navigator.clipboard?.writeText(created.acceptUrl);
+            showToast("Invite link copied");
+          });
+          const refreshed = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/invites`);
+          const pendingMount = container.querySelector("#pending-invites-mount");
+          if (pendingMount) {
+            pendingMount.innerHTML = renderPendingInvitesHtml(refreshed);
+            bindRevokeButtons();
+          }
+        } catch (err) {
+          errEl.textContent = err.message;
+        }
+      });
+
+      const bindRevokeButtons = () => {
+        container.querySelectorAll(".revoke-invite-btn").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            if (!window.confirm("Revoke this pending invite?")) return;
+            const inviteId = btn.getAttribute("data-invite-id");
+            await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/invites/${encodeURIComponent(inviteId)}`);
+            showToast("Invite revoked");
+            renderLiveOnboarding(container, wsId);
+          });
+        });
+      };
+      bindRevokeButtons();
+
+      container.querySelectorAll(".member-role-select").forEach((sel) => {
+        sel.addEventListener("change", async () => {
+          const memberId = sel.getAttribute("data-member-id");
+          const newRole = sel.value;
+          const errEl = container.querySelector("#member-action-error");
+          errEl.textContent = "";
+          if (!window.confirm(`Change this member's role to ${newRole}?`)) {
+            renderLiveOnboarding(container, wsId);
+            return;
+          }
+          try {
+            await api.patch(`/api/workspaces/${encodeURIComponent(wsId)}/members/${encodeURIComponent(memberId)}`, { role: newRole });
+            showToast("Member role updated");
+            renderLiveOnboarding(container, wsId);
+          } catch (err) {
+            errEl.textContent = err.message;
+            renderLiveOnboarding(container, wsId);
+          }
         });
       });
 
-      container.querySelectorAll(".revoke-invite-btn").forEach((btn) => {
+      container.querySelectorAll(".remove-member-btn").forEach((btn) => {
         btn.addEventListener("click", async () => {
-          const inviteId = btn.getAttribute("data-invite-id");
-          await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/invites/${encodeURIComponent(inviteId)}`);
-          showToast("Invite revoked");
-          renderLiveOnboarding(container, wsId);
+          const memberId = btn.getAttribute("data-member-id");
+          const errEl = container.querySelector("#member-action-error");
+          errEl.textContent = "";
+          if (!window.confirm("Remove this member from the workspace?")) return;
+          try {
+            await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/members/${encodeURIComponent(memberId)}`);
+            showToast("Member removed");
+            renderLiveOnboarding(container, wsId);
+          } catch (err) {
+            errEl.textContent = err.message;
+          }
         });
       });
     } catch (err) {
