@@ -226,7 +226,7 @@ export function createDemoFetch(initialRole = "PM") {
     if (subPath === "/repos/summary") {
       if (isDev) return jsonRes(403, { error: "FORBIDDEN", message: "Insufficient permissions" });
       if (isEmpty) return jsonRes(200, []);
-      return jsonRes(200, (store.reposByWs[wsId] || []).filter((r) => r.tracked).map((r) => {
+      return jsonRes(200, (store.reposByWs[wsId] || []).filter((r) => r.tracked && (!repoParam || r.id === repoParam)).map((r) => {
         const prs = store.pullRequests.filter((p) => p.repo.id === r.id);
         return {
           id: r.id, fullName: r.fullName,
@@ -295,8 +295,28 @@ export function createDemoFetch(initialRole = "PM") {
       const items = isEmpty ? [] : store.activity.filter((a) => (!repoParam || a.repo.id === repoParam)).filter((a) => (!isDev || a.actor.login === devLogin));
       return jsonRes(200, { items, nextCursor: null });
     }
+    const scopeContributor = (c) => {
+      if (!repoParam) return c;
+      const prs = store.pullRequests.filter((p) => p.repo.id === repoParam);
+      const authored = prs.filter((p) => p.author.githubId === c.githubId);
+      const reviewsGiven = prs.reduce((n, p) => n + (p.reviews || []).filter((r) => r.reviewer.githubId === c.githubId).length, 0);
+      const commits = store.activity.filter((a) => a.repo.id === repoParam && a.actor.githubId === c.githubId && a.type === "commit").length;
+      return {
+        ...c,
+        repos: c.repos.filter((r) => r.id === repoParam),
+        counts: {
+          prsOpened: authored.length,
+          prsMerged: authored.filter((p) => p.state === "merged").length,
+          reviewsGiven,
+          commits,
+          openPrs: authored.filter((p) => p.state === "open").length
+        }
+      };
+    };
     if (subPath === "/team") {
-      const list = isEmpty ? [] : store.contributors.filter((c) => (!repoParam || c.repos.some((r) => r.id === repoParam)));
+      const list = isEmpty ? [] : store.contributors
+        .filter((c) => (!repoParam || c.repos.some((r) => r.id === repoParam)))
+        .map(scopeContributor);
       return jsonRes(200, isDev ? list.map((c) => ({ githubId: c.githubId, login: c.login, displayName: c.displayName, avatarUrl: c.avatarUrl, repos: c.repos })) : list);
     }
     const devMatch = subPath.match(/^\/developers\/(\d+)\/profile$/);
@@ -304,11 +324,24 @@ export function createDemoFetch(initialRole = "PM") {
       const ghId = Number(devMatch[1]);
       const c = store.contributors.find((x) => x.githubId === ghId);
       if (!c) return jsonRes(404, { error: "NOT_FOUND", message: "Not found" });
+      const scopedHeader = scopeContributor(c);
+      const scopedTimeline = store.activity.filter((a) => a.actor.githubId === ghId && (!repoParam || a.repo.id === repoParam));
+      const scopedUserPrs = store.pullRequests.filter((p) => p.author.githubId === ghId && (!repoParam || p.repo.id === repoParam));
+      const scopedReviews = store.pullRequests
+        .filter((p) => !repoParam || p.repo.id === repoParam)
+        .flatMap((p) => (p.reviews || []).filter((r) => r.reviewer.githubId === ghId).map((r) => ({
+          id: `rev-${p.number}-${r.reviewer.githubId}`,
+          repo: p.repo,
+          pr: { id: p.id, number: p.number },
+          prTitle: p.title,
+          state: r.state,
+          submittedAt: r.submittedAt
+        })));
       return jsonRes(200, {
-        header: c,
-        timeline: { items: store.activity.filter((a) => a.actor.githubId === ghId), nextCursor: null },
-        pullRequests: { items: store.pullRequests.filter((p) => p.author.githubId === ghId), nextCursor: null },
-        reviews: { items: [], nextCursor: null }
+        header: scopedHeader,
+        timeline: { items: scopedTimeline, nextCursor: null },
+        pullRequests: { items: scopedUserPrs, nextCursor: null },
+        reviews: { items: scopedReviews, nextCursor: null }
       });
     }
     if (subPath === "/pull-requests") {

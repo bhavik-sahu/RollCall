@@ -2,6 +2,7 @@ import { createApiClient, ApiError } from "./api.js";
 import { escapeHtml, safeAvatarUrl } from "./sanitize.js";
 import { mergeCursorPage, buildQuery } from "./pagination.js";
 import { createDemoFetch } from "./demo-data.js";
+import { buildRcDropdownHtml, bindRcDropdown } from "./dropdown.js";
 import {
   toDashboardViewModel,
   toDeveloperProfileViewModel,
@@ -18,6 +19,7 @@ import {
   renderDeveloperProfileViewHtml,
   renderEmptyViewHtml,
   renderErrorViewHtml,
+  renderFlagsHtml,
   renderInviteAcceptPromptHtml,
   renderLoginViewHtml,
   renderOnboardingViewHtml,
@@ -102,7 +104,18 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
   let currentPrState = { items: [], nextCursor: null, hasMore: false, viewMode: "card", filters: { state: "open", author: "", q: "" } };
   let currentActivityState = { items: [], nextCursor: null, hasMore: false };
   let currentFlagsState = { items: [], nextCursor: null, hasMore: false };
+  let activeDeveloperTab = "timeline";
+  let activeDeveloperId = null;
+  let skipSkeletonOnce = false;
   let backfillPollTimer = null;
+
+  function maybeShowSkeleton(container) {
+    if (skipSkeletonOnce) {
+      skipSkeletonOnce = false;
+      return;
+    }
+    container.innerHTML = renderSkeletonViewHtml();
+  }
 
   const api = createApiClient({
     fetchFn: activeFetchFn,
@@ -131,14 +144,40 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
     return activeWorkspace?.role === "PM";
   }
 
-  function showToast(message) {
+  function showToast(message, type = "info") {
     const container = document.getElementById("toast-container");
     if (!container) return;
+    while (container.children.length >= 3) {
+      container.firstElementChild?.remove();
+    }
     const el = document.createElement("div");
-    el.className = "toast";
-    el.textContent = message;
+    el.className = type === "success" ? "toast toast-success" : (type === "error" ? "toast toast-error" : "toast");
+    const dot = document.createElement("span");
+    dot.className = "toast-dot";
+    const text = document.createElement("span");
+    text.textContent = message;
+    el.appendChild(dot);
+    el.appendChild(text);
     container.appendChild(el);
-    setTimeout(() => el.remove(), 3500);
+    setTimeout(() => {
+      el.classList.add("toast-leaving");
+      setTimeout(() => el.remove(), 220);
+    }, 3000);
+  }
+
+  async function withButtonFeedback(btn, pendingText, fn) {
+    if (!btn) return fn();
+    const origText = btn.textContent;
+    btn.disabled = true;
+    btn.classList.add("is-loading");
+    if (pendingText) btn.textContent = pendingText;
+    try {
+      return await fn();
+    } finally {
+      btn.disabled = false;
+      btn.classList.remove("is-loading");
+      btn.textContent = origText;
+    }
   }
 
   function renderErrorCard(container, message, onRetry) {
@@ -229,16 +268,24 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
       mount.innerHTML = "";
       return;
     }
-    mount.innerHTML = `
-      <select class="workspace-picker-select" id="live-scope-select" aria-label="Repository scope">
-        <option value="all" ${selectedRepoId === "all" ? "selected" : ""}>All repos (${trackedRepos.length})</option>
-        ${trackedRepos.map((r) => `
-          <option value="${escapeHtml(r.id)}" ${selectedRepoId === r.id ? "selected" : ""}>${escapeHtml(r.fullName)}</option>
-        `).join("")}
-      </select>
-    `;
-    mount.querySelector("#live-scope-select")?.addEventListener("change", (e) => {
-      selectedRepoId = e.target.value;
+    const items = [
+      { value: "all", label: `All repos (${trackedRepos.length})` },
+      ...trackedRepos.map((r) => ({ value: r.id, label: r.fullName }))
+    ];
+    mount.innerHTML = buildRcDropdownHtml({
+      id: "global-scope-select",
+      selected: selectedRepoId,
+      monoTrigger: true,
+      title: "Select Global Repository Scope",
+      items
+    });
+    bindRcDropdown("global-scope-select", (val) => {
+      selectedRepoId = val;
+      const label = val === "all"
+        ? "All repos"
+        : (trackedRepos.find((r) => r.id === val)?.fullName || val);
+      showToast(`Global Scope set to: ${label}`, "success");
+      skipSkeletonOnce = true;
       handleLiveRoute();
     });
     const footerRepos = document.getElementById("footer-repos-summary");
@@ -420,7 +467,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
       }
       await loadTrackedRepos();
       renderShellChrome();
-      showToast("Joined workspace");
+      showToast("Joined workspace", "success");
       window.location.hash = "#/dashboard";
     } catch {
       inviteStorage.clear();
@@ -512,7 +559,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
   }
 
   async function renderDashboard(container, wsId) {
-    container.innerHTML = renderSkeletonViewHtml();
+    maybeShowSkeleton(container);
     const repoQuery = buildQuery({ repo: selectedRepoId });
     try {
       const [summary, flagsPage, standup, activityPage, repoSummaries] = await Promise.all([
@@ -520,7 +567,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
         api.get(`/api/workspaces/${encodeURIComponent(wsId)}/flags${repoQuery}`),
         api.get(`/api/workspaces/${encodeURIComponent(wsId)}/standup${repoQuery}`),
         api.get(`/api/workspaces/${encodeURIComponent(wsId)}/activity${buildQuery({ repo: selectedRepoId, limit: 25 })}`),
-        isPm() ? api.get(`/api/workspaces/${encodeURIComponent(wsId)}/repos/summary`) : Promise.resolve([])
+        isPm() ? api.get(`/api/workspaces/${encodeURIComponent(wsId)}/repos/summary${repoQuery}`) : Promise.resolve([])
       ]);
       currentFlagsState = mergeCursorPage([], flagsPage);
       currentActivityState = mergeCursorPage([], activityPage);
@@ -547,11 +594,18 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
         btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
       });
       container.querySelector("#copy-standup-btn")?.addEventListener("click", () => copyStandupText(standup));
-      container.querySelector("#load-more-activity-btn")?.addEventListener("click", async () => {
-        const nextPage = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/activity${buildQuery({ repo: selectedRepoId, cursor: currentActivityState.nextCursor, limit: 25 })}`);
-        currentActivityState = mergeCursorPage(currentActivityState.items, nextPage);
-        container.querySelector("#live-activity-list").innerHTML = renderActivityHtml(currentActivityState.items);
-        if (!currentActivityState.hasMore) container.querySelector("#load-more-activity-btn")?.remove();
+      container.querySelector("#load-more-activity-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        try {
+          await withButtonFeedback(btn, "Loading...", async () => {
+            const nextPage = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/activity${buildQuery({ repo: selectedRepoId, cursor: currentActivityState.nextCursor, limit: 25 })}`);
+            currentActivityState = mergeCursorPage(currentActivityState.items, nextPage);
+            container.querySelector("#live-activity-list").innerHTML = renderActivityHtml(currentActivityState.items);
+            if (!currentActivityState.hasMore) btn.remove();
+          });
+        } catch (err) {
+          showToast(err.message, "error");
+        }
       });
     } catch (err) {
       renderErrorCard(container, err.message, () => renderDashboard(container, wsId));
@@ -559,21 +613,44 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
   }
 
   function bindFlagButtons(container, wsId) {
-    container.querySelectorAll(".flag-dismiss-btn").forEach((btn) => {
+    const flagsListEl = container.querySelector("#live-flags-list");
+    if (!flagsListEl) return;
+    flagsListEl.querySelectorAll(".flag-dismiss-btn").forEach((btn) => {
       btn.addEventListener("click", async () => {
         const rule = btn.getAttribute("data-rule");
         const subjectKey = btn.getAttribute("data-key");
         const isDismissed = btn.getAttribute("data-dismissed") === "1";
+        const itemEl = btn.closest(".attention-item");
+        if (itemEl) {
+          itemEl.style.maxHeight = `${itemEl.scrollHeight}px`;
+          itemEl.style.overflow = "hidden";
+          void itemEl.offsetHeight;
+          itemEl.classList.add("is-removing");
+        }
         try {
-          if (isDismissed) {
-            await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/flags/dismiss`, { rule, subjectKey });
-          } else {
-            await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/flags/dismiss`, { rule, subjectKey });
+          await withButtonFeedback(btn, isDismissed ? "Restoring..." : "Dismissing...", () => Promise.all([
+            isDismissed
+              ? api.del(`/api/workspaces/${encodeURIComponent(wsId)}/flags/dismiss`, { rule, subjectKey })
+              : api.post(`/api/workspaces/${encodeURIComponent(wsId)}/flags/dismiss`, { rule, subjectKey }),
+            new Promise((r) => setTimeout(r, 260))
+          ]));
+          currentFlagsState.items = currentFlagsState.items.filter(
+            (f) => !(f.rule === rule && f.subject?.key === subjectKey)
+          );
+          itemEl?.remove();
+          if (currentFlagsState.items.length === 0) {
+            flagsListEl.innerHTML = renderFlagsHtml([], { pm: isPm() });
           }
-          showToast(isDismissed ? "Flag restored" : "Flag dismissed");
-          await renderDashboard(container, wsId);
+          const heading = container.querySelector(".attention-card .card-title");
+          if (heading) heading.textContent = `Needs Attention (${currentFlagsState.items.length})`;
+          showToast(isDismissed ? "Flag restored" : "Flag dismissed", "success");
         } catch (err) {
-          showToast(err.message);
+          if (itemEl) {
+            itemEl.classList.remove("is-removing");
+            itemEl.style.maxHeight = "";
+            itemEl.style.overflow = "";
+          }
+          showToast(err.message, "error");
         }
       });
     });
@@ -591,11 +668,11 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
       }
     }
     navigator.clipboard?.writeText(lines.join("\n"));
-    showToast("Standup copied for Slack");
+    showToast("Standup copied for Slack", "success");
   }
 
   async function renderTeam(container, wsId) {
-    container.innerHTML = renderSkeletonViewHtml();
+    maybeShowSkeleton(container);
     try {
       const team = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/team${buildQuery({ repo: selectedRepoId })}`);
       container.innerHTML = renderTeamViewHtml(toTeamViewModel({ team, pm: isPm() }));
@@ -605,7 +682,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
   }
 
   async function renderDeveloperProfile(container, wsId, githubId) {
-    container.innerHTML = renderSkeletonViewHtml();
+    maybeShowSkeleton(container);
     try {
       let targetId = githubId;
       if (!targetId) {
@@ -617,6 +694,10 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
         }
         targetId = mine.githubId;
       }
+      if (String(targetId) !== String(activeDeveloperId)) {
+        activeDeveloperId = String(targetId);
+        activeDeveloperTab = "timeline";
+      }
       const profile = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/developers/${encodeURIComponent(targetId)}/profile${buildQuery({ repo: selectedRepoId })}`);
       const vm = toDeveloperProfileViewModel({ profile });
       container.innerHTML = renderDeveloperProfileViewHtml(vm);
@@ -625,18 +706,24 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
           btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
         });
       };
-      container.querySelectorAll(".dev-tab-btn").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          container.querySelectorAll(".dev-tab-btn").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          const tab = btn.getAttribute("data-tab");
-          const mount = container.querySelector("#dev-tab-content");
-          if (tab === "timeline") mount.innerHTML = renderActivityHtml(vm.timeline);
-          else if (tab === "prs") {
-            mount.innerHTML = renderPrRowsHtml(vm.pullRequests, { viewMode: "card" });
-            bindPrButtons();
-          } else mount.innerHTML = renderReviewsHtml(vm.reviews);
+      const applyDeveloperTab = (tab) => {
+        activeDeveloperTab = tab;
+        container.querySelectorAll(".dev-tab-btn").forEach((b) => {
+          b.classList.toggle("active", b.getAttribute("data-tab") === tab);
         });
+        const mount = container.querySelector("#dev-tab-content");
+        if (!mount) return;
+        if (tab === "timeline") mount.innerHTML = renderActivityHtml(vm.timeline);
+        else if (tab === "prs") {
+          mount.innerHTML = renderPrRowsHtml(vm.pullRequests, { viewMode: "card" });
+          bindPrButtons();
+        } else mount.innerHTML = renderReviewsHtml(vm.reviews);
+      };
+      if (activeDeveloperTab !== "timeline") {
+        applyDeveloperTab(activeDeveloperTab);
+      }
+      container.querySelectorAll(".dev-tab-btn").forEach((btn) => {
+        btn.addEventListener("click", () => applyDeveloperTab(btn.getAttribute("data-tab")));
       });
     } catch (err) {
       renderErrorCard(container, err.message, () => renderDeveloperProfile(container, wsId, githubId));
@@ -644,7 +731,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
   }
 
   async function renderPullRequests(container, wsId) {
-    container.innerHTML = renderSkeletonViewHtml();
+    maybeShowSkeleton(container);
     const f = currentPrState.filters;
     try {
       const page = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/pull-requests${buildQuery({
@@ -681,14 +768,21 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
         renderPullRequests(container, wsId);
       });
 
-      container.querySelector("#pr-load-more-btn")?.addEventListener("click", async () => {
-        const next = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/pull-requests${buildQuery({
-          repo: selectedRepoId, state: f.state, author: f.author, q: f.q, cursor: currentPrState.nextCursor, limit: 25
-        })}`);
-        currentPrState = { ...mergeCursorPage(currentPrState.items, next), viewMode: currentPrState.viewMode, filters: f };
-        container.querySelector("#live-pr-list").innerHTML = renderPrRowsHtml(currentPrState.items, { viewMode: currentPrState.viewMode });
-        bindDrawer();
-        if (!currentPrState.hasMore) container.querySelector("#pr-load-more-btn")?.remove();
+      container.querySelector("#pr-load-more-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        try {
+          await withButtonFeedback(btn, "Loading...", async () => {
+            const next = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/pull-requests${buildQuery({
+              repo: selectedRepoId, state: f.state, author: f.author, q: f.q, cursor: currentPrState.nextCursor, limit: 25
+            })}`);
+            currentPrState = { ...mergeCursorPage(currentPrState.items, next), viewMode: currentPrState.viewMode, filters: f };
+            container.querySelector("#live-pr-list").innerHTML = renderPrRowsHtml(currentPrState.items, { viewMode: currentPrState.viewMode });
+            bindDrawer();
+            if (!currentPrState.hasMore) btn.remove();
+          });
+        } catch (err) {
+          showToast(err.message, "error");
+        }
       });
     } catch (err) {
       renderErrorCard(container, err.message, () => renderPullRequests(container, wsId));
@@ -722,16 +816,20 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
       container.querySelector("#live-settings-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
         const errEl = container.querySelector("#settings-error");
+        const submitBtn = e.currentTarget.querySelector("button[type='submit']");
         errEl.textContent = "";
         const body = {};
         ["staleReviewDays", "largePrLines", "quietDays", "changesRequestedStaleDays", "bottleneckSharePercent", "bottleneckMinReviews", "bottleneckWindowDays"].forEach((k) => {
           body[k] = Number(container.querySelector(`#setting-${k}`).value);
         });
         try {
-          await api.patch(`/api/workspaces/${encodeURIComponent(wsId)}/settings`, body);
-          showToast("Settings saved");
+          await withButtonFeedback(submitBtn, "Saving...", async () => {
+            await api.patch(`/api/workspaces/${encodeURIComponent(wsId)}/settings`, body);
+          });
+          showToast("Settings saved", "success");
         } catch (err) {
           errEl.textContent = err.message;
+          showToast(err.message, "error");
         }
       });
     } catch (err) {
@@ -766,24 +864,46 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
         inst, ingest, availableRepos, memberList, inviteList, pm: isPm()
       }));
 
-      container.querySelector("#connect-github-btn")?.addEventListener("click", async () => {
-        const res = await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/github/install-url`, {});
-        if (isValidGitHubInstallUrl(res?.url)) window.location.assign(res.url);
-        else showToast("Unable to start GitHub App installation.");
+      container.querySelector("#connect-github-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        try {
+          await withButtonFeedback(btn, "Connecting...", async () => {
+            const res = await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/github/install-url`, {});
+            if (isValidGitHubInstallUrl(res?.url)) window.location.assign(res.url);
+            else showToast("Unable to start GitHub App installation.", "error");
+          });
+        } catch (err) {
+          showToast(err.message, "error");
+        }
       });
 
       container.querySelector("#tracked-repos-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
+        const submitBtn = e.currentTarget.querySelector("button[type='submit']");
         const ids = Array.from(container.querySelectorAll("input[name='repoId']:checked")).map((el) => Number(el.value));
-        await api.put(`/api/workspaces/${encodeURIComponent(wsId)}/github/repos/tracked`, { githubRepoIds: ids });
-        await loadTrackedRepos();
-        renderScopeSwitcher();
-        showToast("Tracked repositories updated");
+        try {
+          await withButtonFeedback(submitBtn, "Saving...", async () => {
+            await api.put(`/api/workspaces/${encodeURIComponent(wsId)}/github/repos/tracked`, { githubRepoIds: ids });
+            await loadTrackedRepos();
+            renderScopeSwitcher();
+          });
+          showToast("Tracked repositories updated", "success");
+        } catch (err) {
+          showToast(err.message, "error");
+        }
       });
 
-      container.querySelector("#start-backfill-btn")?.addEventListener("click", async () => {
-        await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/github/backfill`, {});
-        pollBackfill(container, wsId);
+      container.querySelector("#start-backfill-btn")?.addEventListener("click", async (e) => {
+        const btn = e.currentTarget;
+        try {
+          await withButtonFeedback(btn, "Starting...", async () => {
+            await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/github/backfill`, {});
+          });
+          showToast("Backfill started", "success");
+          pollBackfill(container, wsId);
+        } catch (err) {
+          showToast(err.message, "error");
+        }
       });
 
       const bindRevokeButtons = () => {
@@ -791,9 +911,15 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
           btn.addEventListener("click", async () => {
             if (!window.confirm("Revoke this pending invite?")) return;
             const inviteId = btn.getAttribute("data-invite-id");
-            await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/invites/${encodeURIComponent(inviteId)}`);
-            showToast("Invite revoked");
-            renderOnboarding(container, wsId);
+            try {
+              await withButtonFeedback(btn, "Revoking...", async () => {
+                await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/invites/${encodeURIComponent(inviteId)}`);
+              });
+              showToast("Invite revoked", "success");
+              renderOnboarding(container, wsId);
+            } catch (err) {
+              showToast(err.message, "error");
+            }
           });
         });
       };
@@ -802,13 +928,17 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
       container.querySelector("#create-invite-form")?.addEventListener("submit", async (e) => {
         e.preventDefault();
         const errEl = container.querySelector("#invite-form-error");
+        const submitBtn = e.currentTarget.querySelector("button[type='submit']");
         errEl.textContent = "";
         const role = container.querySelector("#invite-role").value;
         const githubLogin = container.querySelector("#invite-login").value.trim() || null;
         const label = container.querySelector("#invite-label").value.trim() || null;
         if (!githubLogin && !window.confirm("Anyone with this link can join. Continue?")) return;
         try {
-          const created = await api.post(`/api/workspaces/${encodeURIComponent(wsId)}/invites`, { role, githubLogin, label });
+          const created = await withButtonFeedback(submitBtn, "Creating...", async () => {
+            return api.post(`/api/workspaces/${encodeURIComponent(wsId)}/invites`, { role, githubLogin, label });
+          });
+          showToast("Invite created", "success");
           const recipient = created.label || (created.githubLogin ? `@${created.githubLogin}` : "the recipient");
           const box = container.querySelector("#created-invite-box");
           box.innerHTML = `
@@ -820,7 +950,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
           `;
           box.querySelector("#copy-invite-btn")?.addEventListener("click", () => {
             navigator.clipboard?.writeText(created.acceptUrl);
-            showToast("Invite link copied");
+            showToast("Invite link copied", "success");
           });
           const refreshed = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/invites`);
           const pendingMount = container.querySelector("#pending-invites-mount");
@@ -830,6 +960,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
           }
         } catch (err) {
           errEl.textContent = err.message;
+          showToast(err.message, "error");
         }
       });
 
@@ -845,10 +976,11 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
           }
           try {
             await api.patch(`/api/workspaces/${encodeURIComponent(wsId)}/members/${encodeURIComponent(memberId)}`, { role: newRole });
-            showToast("Member role updated");
+            showToast("Member role updated", "success");
             renderOnboarding(container, wsId);
           } catch (err) {
             errEl.textContent = err.message;
+            showToast(err.message, "error");
             renderOnboarding(container, wsId);
           }
         });
@@ -861,11 +993,14 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
           errEl.textContent = "";
           if (!window.confirm("Remove this member from the workspace?")) return;
           try {
-            await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/members/${encodeURIComponent(memberId)}`);
-            showToast("Member removed");
+            await withButtonFeedback(btn, "Removing...", async () => {
+              await api.del(`/api/workspaces/${encodeURIComponent(wsId)}/members/${encodeURIComponent(memberId)}`);
+            });
+            showToast("Member removed", "success");
             renderOnboarding(container, wsId);
           } catch (err) {
             errEl.textContent = err.message;
+            showToast(err.message, "error");
           }
         });
       });
@@ -884,7 +1019,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
       } else {
         await loadTrackedRepos();
         renderScopeSwitcher();
-        showToast(`Backfill finished: ${job.status}`);
+        showToast(`Backfill finished: ${job.status}`, job.status === "COMPLETED" ? "success" : "error");
       }
     } catch (err) {
       if (statusBox) statusBox.textContent = err.message;
@@ -892,7 +1027,7 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
   }
 
   async function renderReports(container, wsId) {
-    container.innerHTML = renderSkeletonViewHtml();
+    maybeShowSkeleton(container);
     try {
       const standup = await api.get(`/api/workspaces/${encodeURIComponent(wsId)}/standup${buildQuery({ repo: selectedRepoId })}`);
       container.innerHTML = renderReportsViewHtml(toReportsViewModel({ standup }));
