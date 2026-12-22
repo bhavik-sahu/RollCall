@@ -32,3 +32,18 @@ export function safeAvatarUrl(url) {
     return null;
   }
 }
+
+export function safeExternalUrl(url, allowedHosts = ["github.com", "avatars.githubusercontent.com"]) {
+  if (!url || typeof url !== "string") {
+    return null;
+  }
+  try {
+    const parsed = new URL(url.trim());
+    if (parsed.protocol === "https:" && allowedHosts.includes(parsed.hostname)) {
+      return parsed.toString();
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}

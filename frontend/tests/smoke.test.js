@@ -164,7 +164,7 @@ test("smoke test: live bootstrap handles 401 and 200 without throwing", async ()
   }
 });
 
-test("smoke test: demo mode renders every route without throwing", async () => {
+test("smoke test: demo mode renders every route via unified app without throwing", async () => {
   const { elements, fakeDoc, fakeWin, fakeStorage, winListeners } = createFakeDom("?demo=1", "#/dashboard");
   const origDoc = globalThis.document;
   const origWin = globalThis.window;
@@ -175,10 +175,8 @@ test("smoke test: demo mode renders every route without throwing", async () => {
   globalThis.sessionStorage = fakeStorage;
 
   try {
-    await import(`../app.js?smoke=${Date.now()}`);
-    for (const fn of winListeners.get("DOMContentLoaded") || []) {
-      fn({ type: "DOMContentLoaded" });
-    }
+    const demoApp = createLiveApp({ demoMode: true });
+    await demoApp.bootstrap();
 
     const routes = [
       "#/login", "#/onboarding", "#/dashboard", "#/team",
@@ -187,7 +185,7 @@ test("smoke test: demo mode renders every route without throwing", async () => {
     for (const route of routes) {
       fakeWin.location.hash = route;
       for (const fn of winListeners.get("hashchange") || []) {
-        fn({ type: "hashchange" });
+        await fn({ type: "hashchange" });
       }
       assert.ok(elements.get("app-view").innerHTML.length > 0, `Empty render for demo route ${route}`);
     }
