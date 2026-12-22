@@ -158,7 +158,7 @@ function handleApi(req, res, url) {
   if (subPath === "/repos/summary" && method === "GET") {
     if (isDev) return sendJson(res, 403, { error: "FORBIDDEN", message: "Insufficient permissions" });
     if (isEmpty) return sendJson(res, 200, []);
-    const tracked = (store.reposByWs[wsId] || []).filter((r) => r.tracked);
+    const tracked = (store.reposByWs[wsId] || []).filter((r) => r.tracked && (!repoParam || r.id === repoParam));
     return sendJson(res, 200, tracked.map((r) => {
       const prs = store.pullRequests.filter((p) => p.repo.id === r.id);
       return {
@@ -191,14 +191,25 @@ function handleApi(req, res, url) {
     const merged = scopedPrs.filter((p) => p.state === "merged").length;
     const closed = scopedPrs.filter((p) => p.state === "closed").length;
 
+    const scopedFlags = store.flags
+      .filter((f) => (!repoParam || f.repo.id === repoParam))
+      .filter((f) => !f.dismissed)
+      .filter((f) => (!isDev || (f.pr && scopedPrs.some((p) => p.id === f.pr.id))));
+    const flagsBySeverity = {};
+    const flagsByRule = {};
+    for (const f of scopedFlags) {
+      flagsBySeverity[f.severity] = (flagsBySeverity[f.severity] || 0) + 1;
+      flagsByRule[f.rule] = (flagsByRule[f.rule] || 0) + 1;
+    }
+
     return sendJson(res, 200, {
       mergedInRange: merged,
       openPrs: scopedPrs.filter((p) => p.state === "open").length,
       waitingForReview: open,
       medianReviewTurnaroundHours: 3.2,
       averageReviewTurnaroundHours: 4.1,
-      flagsBySeverity: { HIGH: 2, MEDIUM: 2, LOW: 2 },
-      flagsByRule: { FAILING_CI: 1, STALE_REVIEW: 1, LARGE_PR: 1, CHANGES_REQUESTED_STALE: 1, QUIET_CONTRIBUTOR: 1, REVIEW_BOTTLENECK: 1 },
+      flagsBySeverity,
+      flagsByRule,
       mergedPerDay: store.mergedPerDay,
       medianFirstReviewHoursPerDay: store.medianFirstReviewHoursPerDay,
       statusDistribution: { open, inReview, approved, changesRequested, draft, merged, closed }
@@ -264,9 +275,30 @@ function handleApi(req, res, url) {
     return sendJson(res, 200, paginate(items, url));
   }
 
+  const scopeContributor = (c) => {
+    if (!repoParam) return c;
+    const prs = store.pullRequests.filter((p) => p.repo.id === repoParam);
+    const authored = prs.filter((p) => p.author.githubId === c.githubId);
+    const reviewsGiven = prs.reduce((n, p) => n + (p.reviews || []).filter((r) => r.reviewer.githubId === c.githubId).length, 0);
+    const commits = store.activity.filter((a) => a.repo.id === repoParam && a.actor.githubId === c.githubId && a.type === "commit").length;
+    return {
+      ...c,
+      repos: c.repos.filter((r) => r.id === repoParam),
+      counts: {
+        prsOpened: authored.length,
+        prsMerged: authored.filter((p) => p.state === "merged").length,
+        reviewsGiven,
+        commits,
+        openPrs: authored.filter((p) => p.state === "open").length
+      }
+    };
+  };
+
   if (subPath === "/team" && method === "GET") {
     if (isEmpty) return sendJson(res, 200, []);
-    const list = store.contributors.filter((c) => (!repoParam || c.repos.some((r) => r.id === repoParam)));
+    const list = store.contributors
+      .filter((c) => (!repoParam || c.repos.some((r) => r.id === repoParam)))
+      .map(scopeContributor);
     if (isDev) {
       return sendJson(res, 200, list.map((c) => ({
         githubId: c.githubId, login: c.login, displayName: c.displayName, avatarUrl: c.avatarUrl, repos: c.repos
@@ -282,9 +314,11 @@ function handleApi(req, res, url) {
     if (isDev && ghId !== 102) return sendJson(res, 404, { error: "NOT_FOUND", message: "Contributor not found" });
     const c = store.contributors.find((x) => x.githubId === ghId);
     if (!c) return sendJson(res, 404, { error: "NOT_FOUND", message: "Contributor not found" });
-    const prs = store.pullRequests.filter((p) => p.author.githubId === ghId);
-    const tl = store.activity.filter((a) => a.actor.githubId === ghId);
+    const scopedHeader = scopeContributor(c);
+    const prs = store.pullRequests.filter((p) => p.author.githubId === ghId && (!repoParam || p.repo.id === repoParam));
+    const tl = store.activity.filter((a) => a.actor.githubId === ghId && (!repoParam || a.repo.id === repoParam));
     const revs = store.pullRequests
+      .filter((p) => !repoParam || p.repo.id === repoParam)
       .flatMap((p) => (p.reviews || []).filter((r) => r.reviewer.githubId === ghId).map((r) => ({
         id: `rev-${p.number}-${r.reviewer.githubId}`,
         repo: p.repo,
@@ -294,7 +328,7 @@ function handleApi(req, res, url) {
         submittedAt: r.submittedAt
       })));
     return sendJson(res, 200, {
-      header: c,
+      header: scopedHeader,
       timeline: { items: tl, nextCursor: null },
       pullRequests: { items: prs, nextCursor: null },
       reviews: { items: revs, nextCursor: null }

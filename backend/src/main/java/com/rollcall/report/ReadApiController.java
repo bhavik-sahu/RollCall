@@ -100,9 +100,10 @@ public class ReadApiController {
     @GetMapping("/repos/summary")
     public List<RepoSummaryItem> getRepoSummaries(
             @PathVariable UUID id,
+            @RequestParam(name = "repo", required = false) UUID repoId,
             @RequestParam(required = false) Instant from,
             @RequestParam(required = false) Instant to
     ) {
-        return teamReadService.getRepoSummaries(id, from, to);
+        return teamReadService.getRepoSummaries(id, repoId, from, to);
     }
 }

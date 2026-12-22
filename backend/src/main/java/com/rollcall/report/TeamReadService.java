@@ -266,11 +266,13 @@ public class TeamReadService {
 
     @Transactional(readOnly = true)
     @PreAuthorize("@workspaceAccess.hasRole(#workspaceId, 'PM')")
-    public List<RepoSummaryItem> getRepoSummaries(UUID workspaceId, Instant from, Instant to) {
+    public List<RepoSummaryItem> getRepoSummaries(UUID workspaceId, UUID repoId, Instant from, Instant to) {
         querySupport.resolveCaller(workspaceId);
+        UUID trackedRepoId = querySupport.resolveTrackedRepoId(workspaceId, repoId);
         DateRange range = querySupport.resolveDateRange(from, to);
         Timestamp fromTs = Timestamp.from(range.from());
         Timestamp toTs = Timestamp.from(range.to());
+        String repoCond = trackedRepoId != null ? " AND r.id = ? " : "";
 
         String sql = """
                 SELECT r.id,
@@ -328,6 +330,7 @@ public class TeamReadService {
                         ) contrib) AS contributors_count
                 FROM github_repo r
                 WHERE r.workspace_id = ? AND r.tracked = true
+                """ + repoCond + """
                 ORDER BY r.full_name ASC
                 """;
 
@@ -341,6 +344,9 @@ public class TeamReadService {
             params.add(toTs);
         }
         params.add(workspaceId);
+        if (trackedRepoId != null) {
+            params.add(trackedRepoId);
+        }
 
         return jdbcTemplate.query(
                 sql,
