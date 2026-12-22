@@ -1,4 +1,5 @@
-import { escapeHtml, safeAvatarUrl } from "./sanitize.js";
+import { escapeHtml, safeAvatarUrl, safeExternalUrl } from "./sanitize.js";
+import { renderIcon } from "./icons.js";
 
 export function renderRepoTagHtml(fullName) {
   const name = String(fullName || "");
@@ -28,6 +29,121 @@ function getFlagBadgeClass(rule, severity) {
   if (rule === "STALE_REVIEW" || rule === "CHANGES_REQUESTED_STALE") return "flag-stale";
   if (rule === "LARGE_PR") return "flag-large";
   return "flag-quiet";
+}
+
+export function renderSkeletonViewHtml() {
+  return `
+    <div class="skeleton-grid">
+      <div class="skeleton-box"></div>
+      <div class="skeleton-box"></div>
+      <div class="skeleton-box"></div>
+      <div class="skeleton-box"></div>
+    </div>
+    <div class="skeleton-box" style="height: 220px;"></div>
+  `;
+}
+
+export function renderEmptyViewHtml({ title, subtitle }) {
+  return `
+    <div class="state-card">
+      <div class="state-card-title">${escapeHtml(title)}</div>
+      <div class="state-card-sub">${escapeHtml(subtitle)}</div>
+    </div>
+  `;
+}
+
+export function renderErrorViewHtml({ title = "Unable to load data", message, retryable = false }) {
+  return `
+    <div class="state-card state-card-error">
+      <div class="state-card-title">${escapeHtml(title)}</div>
+      <div class="state-card-sub">${escapeHtml(message)}</div>
+      ${retryable ? `<button type="button" class="btn btn-primary" id="live-retry-btn">Retry</button>` : ""}
+    </div>
+  `;
+}
+
+export function renderSidebarNavHtml({ pm = false, activeRoute = "#/dashboard" } = {}) {
+  const link = (href, label, iconName) => `
+    <a href="${escapeHtml(href)}" class="nav-link ${activeRoute === href ? "active" : ""}">
+      <span class="nav-link-left">${renderIcon(iconName)}${escapeHtml(label)}</span>
+    </a>
+  `;
+  if (pm) {
+    return `
+      <div class="nav-section-title">Telemetry</div>
+      ${link("#/dashboard", "Dashboard", "dashboard")}
+      ${link("#/team", "Team Roster", "team")}
+      ${link("#/prs", "Pull Requests", "prs")}
+      ${link("#/tasks", "Tasks Board", "tasks")}
+      ${link("#/calendar", "Calendar & Avail", "calendar")}
+      <div class="nav-section-title">Sitrep &amp; Config</div>
+      ${link("#/reports", "Standup & Reports", "reports")}
+      ${link("#/onboarding", "GitHub & Members", "onboarding")}
+      ${link("#/settings", "Settings", "settings")}
+    `;
+  }
+  return `
+    <div class="nav-section-title">My Workspace</div>
+    ${link("#/dashboard", "My Dashboard", "dashboard")}
+    ${link("#/prs", "My Pull Requests", "prs")}
+    ${link("#/developer", "My Profile & Sitrep", "user")}
+    ${link("#/tasks", "My Tasks", "tasks")}
+    ${link("#/calendar", "My Calendar", "calendar")}
+  `;
+}
+
+export function renderLoginViewHtml({ loginError = false } = {}) {
+  return `
+    <div class="login-screen-wrap">
+      <div class="login-card" style="box-shadow:var(--shadow-floating); border-radius:var(--radius-lg);">
+        <div class="login-header">
+          <div class="brand-symbol" style="width:48px; height:48px; border-radius:14px; margin:0 auto 1.25rem;">
+            ${renderIcon("brand")}
+          </div>
+          <h1 class="login-title">RollCall</h1>
+          <p class="login-sub">Work-visibility without meeting overhead or developer surveillance</p>
+        </div>
+        ${loginError ? `<div class="warning-banner">GitHub sign-in could not be completed. Please try again.</div>` : ""}
+        <a href="/oauth2/authorization/github" class="btn btn-primary" style="display:block;text-align:center;width:100%;padding:0.75rem;font-size:0.9rem;text-decoration:none;">
+          Continue with GitHub
+        </a>
+        <div class="login-divider"><span>OR</span></div>
+        <button type="button" class="btn btn-secondary" id="view-demo-btn" style="width:100%;">View demo</button>
+        <div class="login-disclaimer">
+          <strong>Privacy By Design:</strong> RollCall pulls activity signals from PRs and commits. It never ranks developers or logs keystrokes.
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderCreateWorkspaceViewHtml() {
+  return `
+    <div class="login-screen-wrap">
+      <div class="login-card">
+        <h2 class="login-title">Create your workspace</h2>
+        <p class="login-sub">Set up a workspace to connect your GitHub App installation and invite your team.</p>
+        <form id="create-workspace-form">
+          <div style="margin-bottom:1rem;">
+            <label for="new-workspace-name" style="display:block;font-size:0.8rem;margin-bottom:0.4rem;">Workspace name</label>
+            <input type="text" id="new-workspace-name" class="form-control" style="width:100%;" maxlength="100" required placeholder="Acme Engineering">
+          </div>
+          <div id="create-ws-error" class="state-card-sub" style="color:var(--red);"></div>
+          <button type="submit" class="btn btn-primary" style="width:100%;">Create workspace</button>
+        </form>
+      </div>
+    </div>
+  `;
+}
+
+export function renderInviteAcceptPromptHtml() {
+  return `
+    <div class="state-card">
+      <div class="state-card-title">Sign in to accept workspace invite</div>
+      <div class="state-card-sub">Please continue with GitHub to accept this invitation.</div>
+      <a href="/oauth2/authorization/github" class="btn btn-primary">Continue with GitHub</a>
+    </div>
+  `;
 }
 
 export function renderDashboardHeroAndKpisHtml({ workspaceName, scopeLabel, summary, activeFlagsCount }) {
@@ -244,7 +360,7 @@ export function renderFlagsHtml(flags = [], { pm = false } = {}) {
         </div>
       </div>
       <div class="attention-meta">
-        ${f.pr?.id ? `<button type="button" class="btn-pill-action pr-open-btn" data-pr-id="${escapeHtml(f.pr.id)}">View PR #${escapeHtml(f.pr.number)} ↗</button>` : ""}
+        ${f.pr?.id ? `<button type="button" class="btn-pill-action pr-open-btn" data-pr-id="${escapeHtml(f.pr.id)}">View PR #${escapeHtml(f.pr.number)} ${renderIcon("arrowUpRight")}</button>` : ""}
         ${pm ? `
           <button type="button" class="btn btn-sm btn-secondary flag-dismiss-btn"
             data-rule="${escapeHtml(f.rule)}"
@@ -346,6 +462,59 @@ export function renderActivityHtml(items = []) {
   `).join("");
 }
 
+export function renderDashboardViewHtml(vm) {
+  return `
+    ${renderDashboardHeroAndKpisHtml({
+      workspaceName: vm.workspaceName,
+      scopeLabel: vm.scopeLabel,
+      summary: vm.summary,
+      activeFlagsCount: vm.flags.length
+    })}
+
+    <div class="standup-digest-card">
+      <div class="standup-digest-header">
+        <div>
+          <h2 class="card-title">Daily Standup Digest</h2>
+          <span class="muted" style="font-size:0.75rem;">Auto-compiled from GitHub activity</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-secondary" id="copy-standup-btn">Copy for Slack</button>
+      </div>
+      ${renderStandupHtml(vm.standup)}
+    </div>
+
+    ${vm.pm && vm.repoSummaries.length ? renderRepoSummaryCardsHtml(vm.repoSummaries) : ""}
+
+    <div class="analytics-grid-modern">
+      ${renderDonutStatusChartHtml(vm.summary?.statusDistribution)}
+      ${renderVelocityBarChartHtml(vm.summary?.mergedPerDay || [])}
+      ${renderTurnaroundLineChartHtml(vm.summary?.medianFirstReviewHoursPerDay || [])}
+    </div>
+
+    <div class="card attention-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <h2 class="card-title">Needs Attention (${escapeHtml(vm.flags.length)})</h2>
+          <span class="pill pill-danger"><span class="dot dot-red"></span>Action required</span>
+        </div>
+      </div>
+      <div class="attention-list" id="live-flags-list">
+        ${renderFlagsHtml(vm.flags, { pm: vm.pm })}
+      </div>
+    </div>
+
+    <div class="card activity-feed-card">
+      <div class="card-header">
+        <div class="card-title-group">
+          <h3 class="card-title">Live Activity Feed</h3>
+          <span class="pill pill-neutral">Chronological Telemetry</span>
+        </div>
+      </div>
+      <div class="feed-items-list" id="live-activity-list">${renderActivityHtml(vm.activity)}</div>
+      ${vm.hasMoreActivity ? `<button type="button" class="btn btn-secondary" id="load-more-activity-btn" style="margin-top:0.75rem;">Load more</button>` : ""}
+    </div>
+  `;
+}
+
 export function renderTeamGridHtml(team = [], { pm = false } = {}) {
   return `
     <div class="team-grid">
@@ -367,7 +536,7 @@ export function renderTeamGridHtml(team = [], { pm = false } = {}) {
                     <div class="muted" style="font-size:0.74rem;">@${escapeHtml(m.login)}${m.memberLinked === false ? " · External" : (m.role ? ` · ${escapeHtml(m.role)}` : "")}</div>
                   </div>
                 </div>
-                <span class="team-card-arrow" title="Open profile">↗</span>
+                <span class="team-card-arrow" title="Open profile">${renderIcon("arrowUpRight")}</span>
               </div>
               <div class="team-repos-bar">
                 ${(m.repos || []).map((r) => renderRepoTagHtml(r.fullName)).join(" ")}
@@ -384,6 +553,57 @@ export function renderTeamGridHtml(team = [], { pm = false } = {}) {
         `;
       }).join("")}
     </div>
+  `;
+}
+
+export function renderTeamViewHtml(vm) {
+  if (!vm.members.length) {
+    return renderEmptyViewHtml({
+      title: "No contributors found",
+      subtitle: "Connect a repository and run backfill to populate team telemetry."
+    });
+  }
+  return `
+    <div style="margin-bottom:1.25rem; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:1rem;">
+      <div>
+        <h2 style="font-size:1.25rem; font-weight:600; letter-spacing:-0.02em;">Team Roster</h2>
+        <p class="muted" style="font-size:0.8rem;">${escapeHtml(vm.count)} contributors in scope</p>
+      </div>
+    </div>
+    ${renderTeamGridHtml(vm.members, { pm: vm.pm })}
+  `;
+}
+
+export function renderDeveloperProfileViewHtml(vm) {
+  const h = vm.header || {};
+  const avatar = safeAvatarUrl(h.avatarUrl);
+  const initials = (h.displayName || h.login || "?").slice(0, 2).toUpperCase();
+  return `
+    <div class="profile-hero">
+      <div style="display:flex;align-items:center;gap:1.1rem;flex-wrap:wrap;">
+        <div class="avatar-lg">${avatar ? `<img src="${escapeHtml(avatar)}" alt="" style="width:100%;height:100%;border-radius:inherit;object-fit:cover;">` : escapeHtml(initials)}</div>
+        <div>
+          <h2 style="font-size:1.35rem;font-weight:700;">${escapeHtml(h.displayName || h.login)}</h2>
+          <p class="muted" style="font-size:0.82rem;">@${escapeHtml(h.login)}${h.role ? ` · ${escapeHtml(h.role)}` : ""}</p>
+          <div style="display:flex;gap:0.45rem;margin-top:0.5rem;flex-wrap:wrap;">
+            ${(h.repos || []).map((r) => renderRepoTagHtml(r.fullName)).join(" ")}
+          </div>
+        </div>
+      </div>
+      <div class="profile-hero-stats">
+        <div class="hero-stat-box"><span class="hero-stat-val tabular-nums">${escapeHtml(h.counts?.prsOpened ?? 0)}</span><span class="hero-stat-lbl">PRs Opened</span></div>
+        <div class="hero-stat-box"><span class="hero-stat-val tabular-nums">${escapeHtml(h.counts?.prsMerged ?? 0)}</span><span class="hero-stat-lbl">Merged</span></div>
+        <div class="hero-stat-box"><span class="hero-stat-val tabular-nums">${escapeHtml(h.counts?.reviewsGiven ?? 0)}</span><span class="hero-stat-lbl">Reviews</span></div>
+      </div>
+    </div>
+    <div class="profile-tabs-header">
+      <div class="profile-tabs-nav" id="profile-tabs">
+        <button type="button" class="tab-btn active dev-tab-btn" data-tab="timeline">Activity Timeline (${escapeHtml(vm.timeline.length)})</button>
+        <button type="button" class="tab-btn dev-tab-btn" data-tab="prs">Pull Requests (${escapeHtml(vm.pullRequests.length)})</button>
+        <button type="button" class="tab-btn dev-tab-btn" data-tab="reviews">Reviews (${escapeHtml(vm.reviews.length)})</button>
+      </div>
+    </div>
+    <div class="profile-tab-pane" id="dev-tab-content">${renderActivityHtml(vm.timeline)}</div>
   `;
 }
 
@@ -443,6 +663,36 @@ export function renderPrRowsHtml(items = [], { viewMode = "card" } = {}) {
   `;
 }
 
+export function renderPullRequestsViewHtml(vm) {
+  const f = vm.filters || {};
+  return `
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1rem;flex-wrap:wrap;gap:0.75rem;">
+      <h2 style="font-size:1.25rem;font-weight:600;">Pull Requests</h2>
+      <div class="view-switcher">
+        <button type="button" class="view-switch-btn ${vm.viewMode === "card" ? "active" : ""}" data-view="card">Cards</button>
+        <button type="button" class="view-switch-btn ${vm.viewMode === "table" ? "active" : ""}" data-view="table">Table</button>
+      </div>
+    </div>
+    <div class="table-filter-bar">
+      <form id="pr-filter-form" class="filter-group" style="display:flex;flex-wrap:wrap;gap:0.5rem;align-items:center;">
+        <select id="pr-state-filter" class="form-control">
+          <option value="all" ${f.state === "all" ? "selected" : ""}>All states</option>
+          <option value="open" ${f.state === "open" ? "selected" : ""}>Open</option>
+          <option value="merged" ${f.state === "merged" ? "selected" : ""}>Merged</option>
+          <option value="closed" ${f.state === "closed" ? "selected" : ""}>Closed</option>
+          <option value="draft" ${f.state === "draft" ? "selected" : ""}>Draft</option>
+        </select>
+        <input type="text" id="pr-q-filter" class="form-control" placeholder="Search title, #number, branch" value="${escapeHtml(f.q)}">
+        ${vm.pm ? `<input type="text" id="pr-author-filter" class="form-control" placeholder="Author login" value="${escapeHtml(f.author)}">` : ""}
+        <button type="submit" class="btn btn-primary">Filter</button>
+      </form>
+      <div class="mono muted" style="font-size:0.75rem;">Showing ${escapeHtml(vm.items.length)} pull requests</div>
+    </div>
+    <div id="live-pr-list">${renderPrRowsHtml(vm.items, { viewMode: vm.viewMode })}</div>
+    ${vm.hasMore ? `<button type="button" class="btn btn-secondary" id="pr-load-more-btn" style="margin-top:0.75rem;">Load more</button>` : ""}
+  `;
+}
+
 export function renderPrDrawerHtml(detail) {
   return `
     <div class="drawer-section">
@@ -458,7 +708,7 @@ export function renderPrDrawerHtml(detail) {
       </div>
     </div>
     <div class="drawer-section">
-      <div class="drawer-section-title">Reviews (${detail.reviews?.length || 0})</div>
+      <div class="drawer-section-title">Reviews (${escapeHtml(detail.reviews?.length || 0)})</div>
       ${(detail.reviews || []).map((r) => `
         <div class="settings-field-row" style="padding:0.5rem 0;">
           <span>@${escapeHtml(r.reviewer?.login || "unknown")}</span>
@@ -467,7 +717,7 @@ export function renderPrDrawerHtml(detail) {
       `).join("") || `<div class="muted">No reviews yet.</div>`}
     </div>
     <div class="drawer-section">
-      <div class="drawer-section-title">Check Runs (${detail.checkRuns?.length || 0})</div>
+      <div class="drawer-section-title">Check Runs (${escapeHtml(detail.checkRuns?.length || 0)})</div>
       ${(detail.checkRuns || []).map((c) => `
         <div class="settings-field-row" style="padding:0.45rem 0;">
           <span>${escapeHtml(c.name)}</span>
@@ -476,7 +726,7 @@ export function renderPrDrawerHtml(detail) {
       `).join("") || `<div class="muted">No check runs.</div>`}
     </div>
     <div class="drawer-section">
-      <div class="drawer-section-title">Linked Commits (${detail.commits?.length || 0})</div>
+      <div class="drawer-section-title">Linked Commits (${escapeHtml(detail.commits?.length || 0)})</div>
       ${(detail.commits || []).map((c) => `
         <div style="padding:0.45rem 0;border-bottom:1px solid var(--border-subtle);">
           <span class="mono text-blue">${escapeHtml(c.shortSha)}</span> ${escapeHtml(c.subject)}
@@ -506,19 +756,52 @@ export function renderReviewsHtml(items = []) {
   `;
 }
 
+export function renderSettingsViewHtml(vm) {
+  const s = vm.settings || {};
+  const row = (key, label, value, min, max) => `
+    <div class="settings-field-row">
+      <label for="setting-${escapeHtml(key)}">${escapeHtml(label)}</label>
+      <input type="number" id="setting-${escapeHtml(key)}" class="form-control" style="width:110px;" value="${escapeHtml(value)}" min="${min}" max="${max}">
+    </div>
+  `;
+  return `
+    <div class="settings-form-grid">
+      <div class="card" style="padding:1.5rem;">
+        <h3 style="margin-bottom:1rem;">Flag Threshold Settings</h3>
+        <form id="live-settings-form">
+          ${row("staleReviewDays", "Stale review days (1-90)", s.staleReviewDays, 1, 90)}
+          ${row("largePrLines", "Large PR lines (50-10000)", s.largePrLines, 50, 10000)}
+          ${row("quietDays", "Quiet contributor days (1-90)", s.quietDays, 1, 90)}
+          ${row("changesRequestedStaleDays", "Changes requested stale days (1-90)", s.changesRequestedStaleDays, 1, 90)}
+          ${row("bottleneckSharePercent", "Bottleneck share % (30-100)", s.bottleneckSharePercent, 30, 100)}
+          ${row("bottleneckMinReviews", "Bottleneck min reviews (1-1000)", s.bottleneckMinReviews, 1, 1000)}
+          ${row("bottleneckWindowDays", "Bottleneck window days (1-90)", s.bottleneckWindowDays, 1, 90)}
+          <div id="settings-error" class="state-card-sub" style="color:var(--red);"></div>
+          <button type="submit" class="btn btn-primary">Save Settings</button>
+        </form>
+      </div>
+      <div class="privacy-callout-box">
+        <div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.35rem;">
+          ${renderIcon("shield")}
+          <span style="font-weight:800;font-size:0.9rem;">RollCall Ethical Engineering Guarantee</span>
+        </div>
+        <p style="font-size:0.82rem;color:var(--text-secondary);line-height:1.5;">
+          "RollCall shows work signals, not productivity scores." RollCall does not rank engineers by commits or lines of code, measure keystrokes, or track screen time.
+        </p>
+      </div>
+    </div>
+  `;
+}
+
 export function renderPendingInvitesHtml(inviteList = [], nowMs = Date.now()) {
   if (!inviteList.length) {
     return `<div class="muted">No pending invites.</div>`;
   }
   return inviteList.map((inv) => {
-    const primary = inv.label
-      ? inv.label
-      : (inv.githubLogin ? `@${inv.githubLogin}` : "Workspace Invite");
+    const primary = inv.label ? inv.label : (inv.githubLogin ? `@${inv.githubLogin}` : "Workspace Invite");
     const expiresMs = inv.expiresAt ? Date.parse(inv.expiresAt) : NaN;
     const isExpired = Number.isFinite(expiresMs) && expiresMs <= nowMs;
-    const daysLeft = Number.isFinite(expiresMs) && !isExpired
-      ? Math.max(0, Math.ceil((expiresMs - nowMs) / 86_400_000))
-      : 0;
+    const daysLeft = Number.isFinite(expiresMs) && !isExpired ? Math.max(0, Math.ceil((expiresMs - nowMs) / 86_400_000)) : 0;
     const createdDate = inv.createdAt ? String(inv.createdAt).slice(0, 10) : "";
 
     return `
@@ -577,4 +860,125 @@ export function renderMembersListHtml(memberList = [], { pm = false } = {}) {
       </div>
     `;
   }).join("");
+}
+
+export function renderOnboardingViewHtml(vm) {
+  const { inst, ingest, availableRepos, memberList, inviteList, pm } = vm;
+  return `
+    <div class="onboarding-container">
+      <div class="card" style="padding:1.25rem;margin-bottom:1rem;">
+        <h3>GitHub App Connection</h3>
+        ${inst ? `
+          <div style="margin:0.5rem 0;">Connected to <strong>${escapeHtml(inst.accountLogin)}</strong> (${escapeHtml(inst.status)})</div>
+          ${inst.diagnosticsAvailable ? `
+            <div class="muted" style="font-size:0.85rem;">
+              Missing permissions: ${escapeHtml((inst.missingPermissions || []).join(", ") || "None")} •
+              Missing events: ${escapeHtml((inst.missingEvents || []).join(", ") || "None")}
+            </div>
+          ` : `<div class="muted">Live diagnostics unavailable right now.</div>`}
+        ` : `
+          <p class="muted" style="margin:0.5rem 0;">No GitHub App installation connected yet.</p>
+          <button type="button" class="btn btn-primary" id="connect-github-btn">Connect GitHub App</button>
+        `}
+        ${ingest?.warnings?.length ? `
+          <div class="warning-banner" style="margin-top:0.75rem;">
+            ${renderIcon("alert")} Warnings: ${escapeHtml(ingest.warnings.join(", "))}
+          </div>
+        ` : ""}
+      </div>
+
+      ${inst ? `
+        <div class="card" style="padding:1.25rem;margin-bottom:1rem;">
+          <h3>Tracked Repositories</h3>
+          <form id="tracked-repos-form">
+            ${availableRepos.map((r) => `
+              <label style="display:flex;gap:0.5rem;align-items:center;padding:0.35rem 0;">
+                <input type="checkbox" name="repoId" value="${escapeHtml(r.githubRepoId)}" ${r.tracked ? "checked" : ""}>
+                <span class="mono">${escapeHtml(r.fullName)}</span>
+              </label>
+            `).join("") || `<div class="muted">No repositories found on this installation.</div>`}
+            <div style="display:flex;gap:0.75rem;margin-top:0.75rem;">
+              <button type="submit" class="btn btn-primary">Save Tracked Repos</button>
+              <button type="button" class="btn btn-secondary" id="start-backfill-btn">Run Backfill</button>
+            </div>
+          </form>
+          <div id="backfill-status-box" class="muted" style="margin-top:0.75rem;">
+            ${ingest?.latestBackfillJob ? `Latest backfill: ${escapeHtml(ingest.latestBackfillJob.status)}` : ""}
+          </div>
+        </div>
+      ` : ""}
+
+      <div class="card" style="padding:1.25rem;">
+        <h3>Members &amp; Invites</h3>
+        <div id="members-list-mount">
+          ${renderMembersListHtml(memberList, { pm })}
+        </div>
+        <div id="member-action-error" class="state-card-sub" style="color:var(--red);margin-top:0.5rem;"></div>
+
+        <h4 style="margin-top:1.5rem;margin-bottom:0.5rem;">Create Invite</h4>
+        <form id="create-invite-form" style="display:flex;flex-direction:column;gap:0.65rem;max-width:520px;">
+          <div>
+            <input type="text" id="invite-login" class="form-control" style="width:100%;" placeholder="GitHub username (strongly recommended, e.g. octocat)">
+            <div class="settings-field-desc">Only this GitHub account can accept the invite</div>
+          </div>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;">
+            <input type="text" id="invite-label" class="form-control" style="flex:1;" maxlength="60" placeholder="Name or note (optional, max 60 chars)">
+            <select id="invite-role" class="form-control">
+              <option value="DEVELOPER">DEVELOPER</option>
+              <option value="PM">PM</option>
+            </select>
+            <button type="submit" class="btn btn-primary">Create Invite</button>
+          </div>
+          <div id="invite-form-error" class="state-card-sub" style="color:var(--red);"></div>
+        </form>
+        <div id="created-invite-box"></div>
+
+        <h4 style="margin-top:1.5rem;margin-bottom:0.5rem;">Pending Invites</h4>
+        <div id="pending-invites-mount">
+          ${renderPendingInvitesHtml(inviteList)}
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export function renderReportsViewHtml(vm) {
+  return `
+    <div class="standup-digest-card">
+      <div class="standup-digest-header">
+        <div>
+          <h2 class="card-title">Daily Standup Digest</h2>
+          <span class="muted" style="font-size:0.75rem;">Auto-compiled from GitHub activity</span>
+        </div>
+        <button type="button" class="btn btn-primary" id="reports-copy-slack-btn">Copy for Slack</button>
+      </div>
+      ${renderStandupHtml(vm.standup)}
+    </div>
+    <div class="state-card">
+      <div class="state-card-title">Custom Reports — Coming soon</div>
+      <div class="state-card-sub">Automated report generation is planned for a future milestone.</div>
+    </div>
+  `;
+}
+
+export function renderComingSoonViewHtml({ title, subtitle, feature }) {
+  return `
+    <div class="hero-deck">
+      <div class="hero-deck-header">
+        <div class="hero-deck-title-group">
+          <h1>${escapeHtml(title)}</h1>
+          <div class="hero-deck-sub">${escapeHtml(subtitle)}</div>
+        </div>
+        <span class="pill pill-neutral">Coming soon</span>
+      </div>
+    </div>
+    <div class="state-card">
+      <div class="state-card-title">${escapeHtml(feature)} — Coming soon</div>
+      <div class="state-card-sub">This integration is planned for a future milestone.</div>
+    </div>
+  `;
+}
+
+export function safeGithubLink(url) {
+  return safeExternalUrl(url, ["github.com"]);
 }
