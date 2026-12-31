@@ -1,6 +1,15 @@
 import { escapeHtml, safeAvatarUrl, safeExternalUrl } from "./sanitize.js";
 import { renderIcon } from "./icons.js";
 
+export function buildGitHubPrUrl(fullName, number) {
+  const repo = String(fullName || "").trim();
+  const num = Number(number);
+  if (!/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(repo) || !Number.isInteger(num) || num <= 0) {
+    return null;
+  }
+  return safeExternalUrl(`https://github.com/${repo}/pull/${num}`, ["github.com"]);
+}
+
 export function renderRepoTagHtml(fullName) {
   const name = String(fullName || "");
   const isApi = name.includes("api");
@@ -615,11 +624,13 @@ export function renderPrRowsHtml(items = [], { viewMode = "card" } = {}) {
         <table class="data-table">
           <thead>
             <tr>
-              <th>PR</th><th>Repository</th><th>Author</th><th>State</th><th>CI</th><th>Diff</th>
+              <th>PR</th><th>Repository</th><th>Author</th><th>State</th><th>CI</th><th>Diff</th><th>GitHub</th>
             </tr>
           </thead>
           <tbody>
-            ${items.map((pr) => `
+            ${items.map((pr) => {
+              const ghUrl = buildGitHubPrUrl(pr.repo?.fullName, pr.number);
+              return `
               <tr class="clickable-row pr-open-btn" data-pr-id="${escapeHtml(pr.id)}">
                 <td><strong>#${escapeHtml(pr.number)}</strong> ${escapeHtml(pr.title)}</td>
                 <td>${renderRepoTagHtml(pr.repo?.fullName || "")}</td>
@@ -627,8 +638,10 @@ export function renderPrRowsHtml(items = [], { viewMode = "card" } = {}) {
                 <td><span class="pill ${getPrStatePillClass(pr.state, pr.draft)}">${escapeHtml(pr.draft ? "draft" : pr.state)}</span></td>
                 <td><span class="pill ${getCiPillClass(pr.ciStatus)}">${escapeHtml(pr.ciStatus)}</span></td>
                 <td class="mono"><span class="text-healthy">+${escapeHtml(pr.additions)}</span> / <span class="text-danger">-${escapeHtml(pr.deletions)}</span></td>
+                <td>${ghUrl ? `<a href="${escapeHtml(ghUrl)}" target="_blank" rel="noopener noreferrer" class="btn-pill-action pr-github-link" title="Open PR on GitHub">GitHub ${renderIcon("arrowUpRight")}</a>` : ""}</td>
               </tr>
-            `).join("")}
+            `;
+            }).join("")}
           </tbody>
         </table>
       </div>
@@ -637,7 +650,9 @@ export function renderPrRowsHtml(items = [], { viewMode = "card" } = {}) {
 
   return `
     <div class="pr-card-grid">
-      ${items.map((pr) => `
+      ${items.map((pr) => {
+        const ghUrl = buildGitHubPrUrl(pr.repo?.fullName, pr.number);
+        return `
         <div class="pr-card-modern pr-open-btn" data-pr-id="${escapeHtml(pr.id)}">
           <div>
             <div class="pr-card-top">
@@ -648,7 +663,10 @@ export function renderPrRowsHtml(items = [], { viewMode = "card" } = {}) {
                   <div class="mono text-blue" style="font-size:0.74rem; font-weight:700;">#${escapeHtml(pr.number)} • ${escapeHtml(pr.headRef || "")}</div>
                 </div>
               </div>
-              <span class="pill ${getPrStatePillClass(pr.state, pr.draft)}">${escapeHtml(pr.draft ? "draft" : pr.state)}</span>
+              <div style="display:flex;align-items:center;gap:0.4rem;">
+                ${ghUrl ? `<a href="${escapeHtml(ghUrl)}" target="_blank" rel="noopener noreferrer" class="btn-pill-action pr-github-link" title="Open PR on GitHub">GitHub ${renderIcon("arrowUpRight")}</a>` : ""}
+                <span class="pill ${getPrStatePillClass(pr.state, pr.draft)}">${escapeHtml(pr.draft ? "draft" : pr.state)}</span>
+              </div>
             </div>
             <div class="pr-card-title">${escapeHtml(pr.title)}</div>
             <div class="pr-card-meta-row">
@@ -658,7 +676,8 @@ export function renderPrRowsHtml(items = [], { viewMode = "card" } = {}) {
             </div>
           </div>
         </div>
-      `).join("")}
+      `;
+      }).join("")}
     </div>
   `;
 }
@@ -694,11 +713,15 @@ export function renderPullRequestsViewHtml(vm) {
 }
 
 export function renderPrDrawerHtml(detail) {
+  const ghUrl = buildGitHubPrUrl(detail.repo?.fullName, detail.number);
   return `
     <div class="drawer-section">
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:0.5rem;flex-wrap:wrap;margin-bottom:0.75rem;">
         <span class="pill ${getPrStatePillClass(detail.state, detail.draft)}">${escapeHtml(detail.draft ? "draft" : detail.state)}</span>
-        <span class="mono muted" style="font-size:0.75rem;">${escapeHtml(detail.headRef)} → ${escapeHtml(detail.baseRef)}</span>
+        <div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap;">
+          <span class="mono muted" style="font-size:0.75rem;">${escapeHtml(detail.headRef)} → ${escapeHtml(detail.baseRef)}</span>
+          ${ghUrl ? `<a href="${escapeHtml(ghUrl)}" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-secondary btn-pressed-sink">Open in GitHub ${renderIcon("arrowUpRight")}</a>` : ""}
+        </div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:0.75rem;font-size:0.8rem;">
         <div><span class="muted">Author:</span> <strong>@${escapeHtml(detail.author?.login || "unknown")}</strong></div>
