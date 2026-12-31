@@ -703,7 +703,10 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
       container.innerHTML = renderDeveloperProfileViewHtml(vm);
       const bindPrButtons = () => {
         container.querySelectorAll(".pr-open-btn").forEach((btn) => {
-          btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
+          btn.addEventListener("click", (e) => {
+            if (e.target.closest(".pr-github-link")) return;
+            openPrDrawer(wsId, btn.getAttribute("data-pr-id"));
+          });
         });
       };
       const applyDeveloperTab = (tab) => {
@@ -744,7 +747,10 @@ export function createLiveApp({ demoMode = false, fetchFn = null } = {}) {
 
       const bindDrawer = () => {
         container.querySelectorAll(".pr-open-btn").forEach((btn) => {
-          btn.addEventListener("click", () => openPrDrawer(wsId, btn.getAttribute("data-pr-id")));
+          btn.addEventListener("click", (e) => {
+            if (e.target.closest(".pr-github-link")) return;
+            openPrDrawer(wsId, btn.getAttribute("data-pr-id"));
+          });
         });
       };
       bindDrawer();
